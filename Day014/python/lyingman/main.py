@@ -171,7 +171,20 @@ def main():
     except ValueError:
         count = 8
 
-    game = WerewolfGame(player_count=count, mode=mode, human_player_id=None)
+    # 游玩模式需要指定人类玩家ID
+    human_player_id = None
+    if mode == "play":
+        print(f"\n请选择你的玩家编号（0-{count-1}）:")
+        try:
+            human_player_id = int(input("> ").strip())
+            if human_player_id < 0 or human_player_id >= count:
+                print(f"无效选择，默认玩家0")
+                human_player_id = 0
+        except ValueError:
+            print("无效输入，默认玩家0")
+            human_player_id = 0
+
+    game = WerewolfGame(player_count=count, mode=mode, human_player_id=human_player_id)
 
     game.run()
 
