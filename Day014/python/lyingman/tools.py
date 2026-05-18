@@ -2,7 +2,7 @@
 from typing import Optional, List
 from langchain_core.tools import tool
 from .game_state import GameState, NightPhase, PlayerStatus
-from .roles import RoleType
+from .roles import RoleType, WOLF_ROLE_TYPES
 
 
 # ===== 狼人阵营技能 =====
@@ -33,8 +33,7 @@ def wolf_discuss_propose(game_state: dict, player_id: int, target_id: int) -> st
     if not player.is_alive():
         return "你已死亡"
 
-    wolf_roles = ["狼人", "狼王", "白狼王", "狼美人", "恶灵骑士"]
-    if not player.role or player.role.name not in wolf_roles:
+    if not player.role or player.role.role_type not in WOLF_ROLE_TYPES:
         return "你不是狼人，无法参与商讨"
 
     if not target.is_alive():
@@ -71,8 +70,7 @@ def wolf_discuss_agree(game_state: dict, player_id: int, target_id: int) -> str:
     if not player.is_alive():
         return "你已死亡"
 
-    wolf_roles = ["狼人", "狼王", "白狼王", "狼美人", "恶灵骑士"]
-    if not player.role or player.role.name not in wolf_roles:
+    if not player.role or player.role.role_type not in WOLF_ROLE_TYPES:
         return "你不是狼人"
 
     # 检查目标是否存在
@@ -81,7 +79,7 @@ def wolf_discuss_agree(game_state: dict, player_id: int, target_id: int) -> str:
 
     # 检查是否所有人都同意了
     wolves = [pid for pid, p in state.players.items()
-              if p.is_alive() and p.role and p.role.name in wolf_roles]
+              if p.is_alive() and p.role and p.role.role_type in WOLF_ROLE_TYPES]
 
     # 计算已同意该目标的人数
     agree_count = sum(1 for pid, t in state.wolf_discuss_proposals.items()
@@ -133,15 +131,14 @@ def wolf_confirm_kill(game_state: dict, player_id: int) -> str:
     if not player.is_alive():
         return "你已死亡"
 
-    wolf_roles = ["狼人", "狼王", "白狼王", "狼美人", "恶灵骑士"]
-    if not player.role or player.role.name not in wolf_roles:
+    if not player.role or player.role.role_type not in WOLF_ROLE_TYPES:
         return "你不是狼人"
 
     # 检查是否有共识目标
     if state.wolf_consensus_target is None:
         # 检查是否所有人都提议了同一目标
         wolves = [pid for pid, p in state.players.items()
-                  if p.is_alive() and p.role and p.role.name in wolf_roles]
+                  if p.is_alive() and p.role and p.role.role_type in WOLF_ROLE_TYPES]
 
         if len(state.wolf_discuss_proposals) < len(wolves):
             return "还有狼人没有提议或同意，等待所有人参与商讨"
@@ -157,7 +154,7 @@ def wolf_confirm_kill(game_state: dict, player_id: int) -> str:
         state.wolf_awaiting_confirm.append(player_id)
 
     wolves = [pid for pid, p in state.players.items()
-              if p.is_alive() and p.role and p.role.name in wolf_roles]
+              if p.is_alive() and p.role and p.role.role_type in WOLF_ROLE_TYPES]
 
     if len(state.wolf_awaiting_confirm) == len(wolves):
         # 所有狼人确认，执行刀人
@@ -194,8 +191,7 @@ def wolf_kill(game_state: dict, killer_id: int, target_id: int) -> str:
     if not killer.is_alive():
         return "杀手已死亡，无法行动"
 
-    wolf_roles = ["狼人", "狼王", "白狼王", "狼美人", "恶灵骑士"]
-    if not killer.role or killer.role.name not in wolf_roles:
+    if not killer.role or killer.role.role_type not in WOLF_ROLE_TYPES:
         return "你不能使用刀人技能"
 
     if not target.is_alive():
@@ -217,7 +213,7 @@ def wolf_self_kill(game_state: dict, killer_id: int) -> str:
     if not killer.is_alive():
         return "你已死亡"
 
-    if not killer.role or not killer.role.name.endswith("狼"):
+    if not killer.role or not killer.role.is_wolf():
         return "只有狼人可以自刀"
 
     state.wolf_kill_target = killer_id
@@ -249,7 +245,7 @@ def seer_check(game_state: dict, seer_id: int, target_id: int) -> str:
     if not seer.is_alive():
         return "预言家已死亡"
 
-    if seer.role and seer.role.name != "预言家":
+    if seer.role and seer.role.role_type != RoleType.PROPHET:
         return "你不是预言家"
 
     if not target.is_alive():
@@ -259,9 +255,9 @@ def seer_check(game_state: dict, seer_id: int, target_id: int) -> str:
         return "不能查验自己"
 
     # 恶灵骑士被查验显示为好人
-    if target.role and target.role.name == "恶灵骑士":
+    if target.role and target.role.role_type == RoleType.EVIL_KNIGHT:
         result = "好人"
-    elif target.role and target.role.name.endswith("狼"):
+    elif target.role and target.role.is_wolf():
         result = "狼人"
     else:
         result = "好人"
@@ -291,7 +287,7 @@ def witch_heal(game_state: dict, witch_id: int, target_id: int) -> str:
     if not witch.is_alive():
         return "女巫已死亡"
 
-    if witch.role and witch.role.name != "女巫":
+    if witch.role and witch.role.role_type != RoleType.WITCH:
         return "你不是女巫"
 
     if state.witch_heal_used:
@@ -316,7 +312,7 @@ def witch_poison(game_state: dict, witch_id: int, target_id: int) -> str:
     if not witch.is_alive():
         return "女巫已死亡"
 
-    if witch.role and witch.role.name != "女巫":
+    if witch.role and witch.role.role_type != RoleType.WITCH:
         return "你不是女巫"
 
     if not target.is_alive():
@@ -330,9 +326,9 @@ def witch_poison(game_state: dict, witch_id: int, target_id: int) -> str:
 
     state.witch_poison_used = True
     target.is_poisoned = True
-    state.deaths.append(target_id)
-
-    return f"你使用毒药毒杀了玩家 {target.name}（ID: {target_id}）"
+    # 死亡由 god.py night_settle 统一处理，不在此处直接操作 deaths
+    # 返回结果让调用方处理
+    return f"你使用毒药毒杀了玩家 {target.name}（ID: {target_id}），目标将在夜晚结算时死亡"
 
 
 @tool
@@ -347,7 +343,7 @@ def witch_skip_heal(game_state: dict, witch_id: int) -> str:
     if not witch.is_alive():
         return "女巫已死亡"
 
-    if witch.role and witch.role.name != "女巫":
+    if witch.role and witch.role.role_type != RoleType.WITCH:
         return "你不是女巫"
 
     if state.witch_heal_used:
@@ -368,7 +364,7 @@ def witch_skip_poison(game_state: dict, witch_id: int) -> str:
     if not witch.is_alive():
         return "女巫已死亡"
 
-    if witch.role and witch.role.name != "女巫":
+    if witch.role and witch.role.role_type != RoleType.WITCH:
         return "你不是女巫"
 
     if state.witch_poison_used:
@@ -392,7 +388,7 @@ def guardian_protect(game_state: dict, guardian_id: int, target_id: int) -> str:
     if not guardian.is_alive():
         return "守卫已死亡"
 
-    if guardian.role and guardian.role.name != "守卫":
+    if guardian.role and guardian.role.role_type != RoleType.GUARDIAN:
         return "你不是守卫"
 
     if not target.is_alive():
@@ -419,7 +415,7 @@ def guardian_skip_protect(game_state: dict, guardian_id: int) -> str:
     if not guardian.is_alive():
         return "守卫已死亡"
 
-    if guardian.role and guardian.role.name != "守卫":
+    if guardian.role and guardian.role.role_type != RoleType.GUARDIAN:
         return "你不是守卫"
 
     return "你选择不守护任何人"
@@ -440,7 +436,7 @@ def hunter_shoot(game_state: dict, hunter_id: int, target_id: int) -> str:
     if not hunter.is_alive():
         return "猎人已死亡"
 
-    if hunter.role and hunter.role.name != "猎人":
+    if hunter.role and hunter.role.role_type != RoleType.HUNTER:
         return "你不是猎人"
 
     if not target.is_alive():
@@ -449,7 +445,8 @@ def hunter_shoot(game_state: dict, hunter_id: int, target_id: int) -> str:
     if hunter.is_poisoned:
         return "你被毒死，无法开枪"
 
-    state.deaths.append(target_id)
+    # 记录猎人开枪目标，死亡由 god.py night_settle 统一处理
+    state.hunter_shoot_target = target_id
     return f"你开枪带走了玩家 {target.name}（ID: {target_id}）"
 
 
@@ -465,7 +462,7 @@ def hunter_skip_shoot(game_state: dict, hunter_id: int) -> str:
     if not hunter.is_alive():
         return "猎人已死亡"
 
-    if hunter.role and hunter.role.name != "猎人":
+    if hunter.role and hunter.role.role_type != RoleType.HUNTER:
         return "你不是猎人"
 
     return "你选择不开枪"
@@ -485,7 +482,7 @@ def idiot_reveal(game_state: dict, idiot_id: int) -> str:
     if not idiot.is_alive():
         return "白痴已死亡"
 
-    if idiot.role and idiot.role.name != "白痴":
+    if idiot.role and idiot.role.role_type != RoleType.IDIOT:
         return "你不是白痴"
 
     idiot.role.can_vote = False
@@ -495,30 +492,41 @@ def idiot_reveal(game_state: dict, idiot_id: int) -> str:
 # ===== 骑士技能 =====
 
 @tool
-def knight_challenge(game_state: dict, knight_id: int, target_id: int) -> str:
+def knight_challenge(game_state: dict, knight_id: int, target_id: int) -> dict:
     """骑士质疑技能"""
     state = GameState(**game_state)
     knight = state.players.get(knight_id)
     target = state.players.get(target_id)
 
     if not knight or not target:
-        return "玩家不存在"
+        return {"success": False, "error": "玩家不存在"}
 
     if not knight.is_alive():
-        return "骑士已死亡"
+        return {"success": False, "error": "骑士已死亡"}
 
-    if knight.role and knight.role.name != "骑士":
-        return "你不是骑士"
+    if knight.role and knight.role.role_type != RoleType.KNIGHT:
+        return {"success": False, "error": "你不是骑士"}
 
     if not target.is_alive():
-        return "不能质疑已死亡玩家"
+        return {"success": False, "error": "不能质疑已死亡玩家"}
 
-    if target.role and target.role.name.endswith("狼"):
-        state.deaths.append(target_id)
-        return f"质疑成功！玩家 {target.name}（ID: {target_id}）是狼人，已被处决"
+    # 返回结果让调用方处理死亡逻辑，而不是直接操作状态
+    if target.role and target.role.is_wolf():
+        return {
+            "success": True,
+            "result": "wolf_dead",
+            "knight_id": knight_id,
+            "target_id": target_id,
+            "message": f"质疑成功！玩家 {target.name}（ID: {target_id}）是狼人，已被处决"
+        }
     else:
-        state.deaths.append(knight_id)
-        return f"质疑失败！玩家 {target.name}（ID: {target_id}）不是狼人，骑士死亡"
+        return {
+            "success": True,
+            "result": "knight_dead",
+            "knight_id": knight_id,
+            "target_id": target_id,
+            "message": f"质疑失败！玩家 {target.name}（ID: {target_id}）不是狼人，骑士死亡"
+        }
 
 
 @tool
@@ -533,7 +541,7 @@ def knight_skip_challenge(game_state: dict, knight_id: int) -> str:
     if not knight.is_alive():
         return "骑士已死亡"
 
-    if knight.role and knight.role.name != "骑士":
+    if knight.role and knight.role.role_type != RoleType.KNIGHT:
         return "你不是骑士"
 
     return "你选择不质疑任何人"
@@ -619,30 +627,35 @@ def withdraw_from_sheriff(game_state: dict, player_id: int) -> str:
 # ===== 白狼王自爆 =====
 
 @tool
-def white_wolf_self_destruct(game_state: dict, white_wolf_id: int, target_id: Optional[int] = None) -> str:
+def white_wolf_self_destruct(game_state: dict, white_wolf_id: int, target_id: Optional[int] = None) -> dict:
     """白狼王自爆带走技能"""
     state = GameState(**game_state)
     white_wolf = state.players.get(white_wolf_id)
 
     if not white_wolf:
-        return "玩家不存在"
+        return {"success": False, "error": "玩家不存在"}
 
     if not white_wolf.is_alive():
-        return "白狼王已死亡"
+        return {"success": False, "error": "白狼王已死亡"}
 
     if white_wolf.role and white_wolf.role.name != "白狼王":
-        return "你不是白狼王"
+        return {"success": False, "error": "你不是白狼王"}
 
-    state.deaths.append(white_wolf_id)
+    # 返回死亡信息，由调用方处理死亡逻辑
+    deaths = [white_wolf_id]
+    message = "白狼王自爆！"
 
-    result = "白狼王自爆！"
     if target_id:
         target = state.players.get(target_id)
         if target and target.is_alive():
-            state.deaths.append(target_id)
-            result += f"同时带走了玩家 {target.name}（ID: {target_id}）"
+            deaths.append(target_id)
+            message += f"同时带走了玩家 {target.name}（ID: {target_id}）"
 
-    return result
+    return {
+        "success": True,
+        "deaths": deaths,
+        "message": message
+    }
 
 
 @tool
@@ -657,8 +670,7 @@ def wolf_self_destruct(game_state: dict, wolf_id: int) -> str:
     if not wolf.is_alive():
         return "狼人已死亡"
 
-    wolf_role_names = ["狼人", "狼王", "狼美人"]
-    if not wolf.role or wolf.role.name not in wolf_role_names:
+    if not wolf.role or wolf.role.role_type not in WOLF_ROLE_TYPES:
         return "你不是狼人阵营"
 
     wolf.status = PlayerStatus.DEAD_DAY
@@ -681,7 +693,7 @@ def cupid_link(game_state: dict, cupid_id: int, lover1_id: int, lover2_id: int) 
     if not cupid.is_alive():
         return "丘比特已死亡"
 
-    if cupid.role and cupid.role.name != "丘比特":
+    if cupid.role and cupid.role.role_type != RoleType.CUPID:
         return "你不是丘比特"
 
     if lover1_id == lover2_id:
@@ -709,7 +721,7 @@ def wild_child_choose_idol(game_state: dict, wild_child_id: int, idol_id: int) -
     if not wild_child.is_alive():
         return "野孩子已死亡"
 
-    if wild_child.role and wild_child.role.name != "野孩子":
+    if wild_child.role and wild_child.role.role_type != RoleType.WILD_CHILD:
         return "你不是野孩子"
 
     if idol_id == wild_child_id:
@@ -738,7 +750,7 @@ def flutist_charm(game_state: dict, flutist_id: int, target1_id: int, target2_id
     if not flutist.is_alive():
         return "吹笛人已死亡"
 
-    if flutist.role and flutist.role.name != "吹笛人":
+    if flutist.role and flutist.role.role_type != RoleType.FLUTIST:
         return "你不是吹笛人"
 
     target1.is_cursed = True
@@ -764,13 +776,13 @@ def fox_check(game_state: dict, fox_id: int, target1_id: int, target2_id: int, t
     if not fox.is_alive():
         return "狐狸已死亡"
 
-    if fox.role and fox.role.name != "狐狸":
+    if fox.role and fox.role.role_type != RoleType.FOX:
         return "你不是狐狸"
 
     # 检查是否有狼人
     has_wolf = False
     for target in targets:
-        if target and target.role and target.role.name.endswith("狼"):
+        if target and target.role and target.role.is_wolf():
             has_wolf = True
             break
 
@@ -791,7 +803,7 @@ def bear_check(game_state: dict, bear_id: int) -> dict:
     if not bear or not bear.is_alive():
         return {"has_bear": False, "roar": False}
 
-    if bear.role and bear.role.name != "熊":
+    if bear.role and bear.role.role_type != RoleType.BEAR:
         return {"has_bear": False, "roar": False}
 
     # 检查相邻位置是否有狼人
@@ -801,7 +813,7 @@ def bear_check(game_state: dict, bear_id: int) -> dict:
     has_wolf = False
     for pos in positions:
         player = state.players.get(pos)
-        if player and player.is_alive() and player.role and player.role.name.endswith("狼"):
+        if player and player.is_alive() and player.role and player.role.is_wolf():
             has_wolf = True
             break
 
@@ -810,48 +822,48 @@ def bear_check(game_state: dict, bear_id: int) -> dict:
 
 # ===== 角色技能映射 =====
 
-def get_available_tools(role_name: str) -> list:
+def get_available_tools(role_type: RoleType) -> list:
     """获取角色可用的技能"""
     wolf_night_tools = [wolf_discuss_propose, wolf_discuss_agree, wolf_confirm_kill, wolf_kill, wolf_self_kill]
     tools_map = {
-        "狼人": wolf_night_tools + [wolf_self_destruct, vote_player],
-        "狼王": wolf_night_tools + [wolf_self_destruct, hunter_shoot, vote_player],
-        "白狼王": wolf_night_tools + [white_wolf_self_destruct, vote_player],
-        "狼美人": wolf_night_tools + [wolf_self_destruct, vote_player],
-        "恶灵骑士": wolf_night_tools + [hunter_shoot, vote_player],
-        "预言家": [seer_check, vote_player],
-        "女巫": [witch_heal, witch_poison, witch_skip_heal, witch_skip_poison, vote_player],
-        "猎人": [hunter_shoot, hunter_skip_shoot, vote_player],
-        "白痴": [idiot_reveal, vote_player],
-        "守卫": [guardian_protect, guardian_skip_protect, vote_player],
-        "骑士": [knight_challenge, knight_skip_challenge, vote_player],
-        "平民": [vote_player, vote_skip],
-        "丘比特": [cupid_link, vote_player],
-        "野孩子": [wild_child_choose_idol, vote_player],
-        "吹笛人": [flutist_charm, vote_player],
-        "狐狸": [fox_check, vote_player],
-        "熊": [vote_player],
+        RoleType.WEREWOLF: wolf_night_tools + [wolf_self_destruct, vote_player],
+        RoleType.WOLF_KING: wolf_night_tools + [wolf_self_destruct, hunter_shoot, vote_player],
+        RoleType.WHITE_WOLF_KING: wolf_night_tools + [white_wolf_self_destruct, vote_player],
+        RoleType.WOLF_BEAUTY: wolf_night_tools + [wolf_self_destruct, vote_player],
+        RoleType.EVIL_KNIGHT: wolf_night_tools + [hunter_shoot, vote_player],
+        RoleType.PROPHET: [seer_check, vote_player],
+        RoleType.WITCH: [witch_heal, witch_poison, witch_skip_heal, witch_skip_poison, vote_player],
+        RoleType.HUNTER: [hunter_shoot, hunter_skip_shoot, vote_player],
+        RoleType.IDIOT: [idiot_reveal, vote_player],
+        RoleType.GUARDIAN: [guardian_protect, guardian_skip_protect, vote_player],
+        RoleType.KNIGHT: [knight_challenge, knight_skip_challenge, vote_player],
+        RoleType.VILLAGER: [vote_player, vote_skip],
+        RoleType.CUPID: [cupid_link, vote_player],
+        RoleType.WILD_CHILD: [wild_child_choose_idol, vote_player],
+        RoleType.FLUTIST: [flutist_charm, vote_player],
+        RoleType.FOX: [fox_check, vote_player],
+        RoleType.BEAR: [vote_player],
     }
-    return tools_map.get(role_name, [vote_player])
+    return tools_map.get(role_type, [vote_player])
 
 
-def get_night_action_tools(role_name: str) -> dict:
+def get_night_action_tools(role_type: RoleType) -> dict:
     """获取夜间动作技能"""
     night_tools = {
-        "狼人": {"action": wolf_kill, "skip": None, "target_count": 1},
-        "预言家": {"action": seer_check, "skip": None, "target_count": 1},
-        "女巫": {
+        RoleType.WEREWOLF: {"action": wolf_kill, "skip": None, "target_count": 1},
+        RoleType.PROPHET: {"action": seer_check, "skip": None, "target_count": 1},
+        RoleType.WITCH: {
             "heal": witch_heal,
             "poison": witch_poison,
             "skip_heal": witch_skip_heal,
             "skip_poison": witch_skip_poison,
         },
-        "守卫": {"action": guardian_protect, "skip": guardian_skip_protect, "target_count": 1},
-        "猎人": {"action": hunter_shoot, "skip": hunter_skip_shoot, "target_count": 1},
-        "骑士": {"action": knight_challenge, "skip": knight_skip_challenge, "target_count": 1},
-        "丘比特": {"action": cupid_link, "skip": None, "target_count": 2},
-        "野孩子": {"action": wild_child_choose_idol, "skip": None, "target_count": 1},
-        "吹笛人": {"action": flutist_charm, "skip": None, "target_count": 2},
-        "狐狸": {"action": fox_check, "skip": None, "target_count": 3},
+        RoleType.GUARDIAN: {"action": guardian_protect, "skip": guardian_skip_protect, "target_count": 1},
+        RoleType.HUNTER: {"action": hunter_shoot, "skip": hunter_skip_shoot, "target_count": 1},
+        RoleType.KNIGHT: {"action": knight_challenge, "skip": knight_skip_challenge, "target_count": 1},
+        RoleType.CUPID: {"action": cupid_link, "skip": None, "target_count": 2},
+        RoleType.WILD_CHILD: {"action": wild_child_choose_idol, "skip": None, "target_count": 1},
+        RoleType.FLUTIST: {"action": flutist_charm, "skip": None, "target_count": 2},
+        RoleType.FOX: {"action": fox_check, "skip": None, "target_count": 3},
     }
-    return night_tools.get(role_name, {})
+    return night_tools.get(role_type, {})

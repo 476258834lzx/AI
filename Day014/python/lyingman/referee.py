@@ -2,16 +2,17 @@
 import random
 from typing import Optional
 from .game_state import GameState, Player, RoundPhase, PlayerStatus
-from .roles import RoleType, Camp
+from .roles import RoleType, Camp, GOD_ROLE_TYPES, WOLF_ROLE_TYPES, NEUTRAL_ROLE_TYPES, GOOD_ROLE_TYPES
 from .good_roles import create_good_role
 from .wolf_roles import create_wolf_role
 from .neutral_roles import create_neutral_role
+from .game_logic import GameLogic
 
 
 # 屠城局配置（5-8人）：狼人:好人 = 2:3
 DEFAULT_5P_CONFIG = {
-    "wolf": [RoleType.WEREWOLF, RoleType.WEREWOLF],
-    "good": [RoleType.PROPHET, RoleType.WITCH, RoleType.VILLAGER],
+    "wolf": [RoleType.WEREWOLF],
+    "good": [RoleType.PROPHET, RoleType.WITCH, RoleType.VILLAGER, RoleType.VILLAGER],
     "neutral": [],
 }
 
@@ -172,6 +173,7 @@ class Referee:
     def __init__(self, player_count: int = 8):
         self.player_count = player_count
         self.game_state: Optional[GameState] = None
+        self.game_logic: Optional[GameLogic] = None
         self.is_explosion_mode = player_count < 9  # 屠城局
 
     def is_explosion_game(self) -> bool:
@@ -180,22 +182,15 @@ class Referee:
 
     def get_gods(self) -> list[Player]:
         """获取神职玩家（排除平民）"""
-        if not self.game_state:
+        if not self.game_logic:
             return []
-        god_roles = ["预言家", "女巫", "猎人", "白痴", "守卫", "骑士"]
-        return [
-            p for p in self.game_state.get_alive_players()
-            if p.role and p.role.name in god_roles
-        ]
+        return self.game_logic.get_alive_gods()
 
     def get_villagers(self) -> list[Player]:
         """获取平民玩家"""
-        if not self.game_state:
+        if not self.game_logic:
             return []
-        return [
-            p for p in self.game_state.get_alive_players()
-            if p.role and p.role.name == "平民"
-        ]
+        return self.game_logic.get_alive_villagers()
 
     def init_game(self, player_names: list[str]) -> GameState:
         """初始化游戏，分发角色"""
@@ -204,18 +199,31 @@ class Referee:
             players[i] = Player(id=i, name=name)
 
         self.game_state = GameState(players=players)
+        self.game_logic = GameLogic(self.game_state)
         self.distribute_roles()
         return self.game_state
 
     def distribute_roles(self):
         """分发角色（包含随机化逻辑）"""
+        from .roles import WOLF_ROLE_TYPES, NEUTRAL_ROLE_TYPES
+
         if not self.game_state:
             raise ValueError("游戏未初始化")
 
         if self.player_count in ROLE_CONFIGS:
             config = ROLE_CONFIGS[self.player_count].copy()
         else:
-            config = DEFAULT_8P_CONFIG.copy()
+            # 超出配置范围的玩家数，使用最接近的配置
+            if self.player_count < 5:
+                raise ValueError(f"玩家数量太少，至少需要5人，当前: {self.player_count}")
+            elif self.player_count > 15:
+                # 超过最大配置，使用15人配置并添加额外角色
+                config = DEFAULT_15P_CONFIG.copy()
+                # 添加额外平民
+                extra_villagers = self.player_count - 15
+                config["good"] = config["good"] + [RoleType.VILLAGER] * extra_villagers
+            else:
+                config = DEFAULT_8P_CONFIG.copy()
 
         # ========== 随机化特殊狼人 ==========
         if self.player_count >= 9 and self.player_count in SPECIAL_WOLF_REPLACE:
@@ -232,6 +240,12 @@ class Referee:
         all_roles.extend(config["good"])
         all_roles.extend(config["neutral"])
 
+        # 验证角色数量与玩家数量是否匹配
+        if len(all_roles) != self.player_count:
+            raise ValueError(
+                f"角色数量({len(all_roles)})与玩家数量({self.player_count})不匹配"
+            )
+
         random.shuffle(all_roles)
         player_ids = list(self.game_state.players.keys())
         random.shuffle(player_ids)
@@ -240,13 +254,9 @@ class Referee:
             role_type = all_roles[i]
             player = self.game_state.players[player_id]
 
-            if role_type in [RoleType.WEREWOLF, RoleType.WOLF_KING,
-                           RoleType.WHITE_WOLF_KING, RoleType.WOLF_BEAUTY,
-                           RoleType.EVIL_KNIGHT]:
+            if role_type in WOLF_ROLE_TYPES:
                 player.role = create_wolf_role(role_type)
-            elif role_type in [RoleType.CUPID, RoleType.WILD_CHILD,
-                               RoleType.FLUTIST, RoleType.FOX,
-                               RoleType.BEAR, RoleType.BLOOD_MOON]:
+            elif role_type in NEUTRAL_ROLE_TYPES:
                 player.role = create_neutral_role(role_type)
                 # 记录中立角色ID到game_state
                 if role_type == RoleType.CUPID:
@@ -307,26 +317,27 @@ class Referee:
         """
         获取玩家实际阵营（考虑野孩子转换）
         """
+        if not self.game_logic:
+            return Camp.GOOD
+
         player = self.game_state.players.get(player_id)
         if not player or not player.role:
             return Camp.GOOD
 
-        role_name = player.role.name
+        role_type = player.role.role_type
 
         # 野孩子阵营判断（优先于其他判断）
-        if role_name == "野孩子":
-            if self.game_state.is_wild_child_converted():
+        if role_type == RoleType.WILD_CHILD:
+            if self.game_logic.is_wild_child_converted():
                 return Camp.WOLF
             return Camp.NEUTRAL
 
         # 狼人阵营判断
-        wolf_roles = ["狼人", "狼王", "白狼王", "狼美人", "恶灵骑士"]
-        if role_name in wolf_roles:
+        if role_type in WOLF_ROLE_TYPES:
             return Camp.WOLF
 
         # 好人阵营判断
-        good_roles = ["平民", "预言家", "女巫", "猎人", "白痴", "守卫", "骑士"]
-        if role_name in good_roles:
+        if role_type in GOOD_ROLE_TYPES:
             return Camp.GOOD
 
         return Camp.NEUTRAL
@@ -352,73 +363,35 @@ class Referee:
                 goods.append(player)
         return goods
 
-    def is_wolf_role(self, role_name: str) -> bool:
+    def is_wolf_role(self, role_type: RoleType) -> bool:
         """判断是否为狼人角色"""
-        wolf_roles = ["狼人", "狼王", "白狼王", "狼美人", "恶灵骑士"]
-        return role_name in wolf_roles
+        return role_type in WOLF_ROLE_TYPES
 
     def check_win_condition(self) -> Optional[str]:
-        """
-        检查胜负条件
-
-        Returns:
-            "good": 好人获胜
-            "wolf": 狼人获胜
-            "neutral": 中立获胜（情侣第三方）
-            None: 游戏继续
-        """
-        if not self.game_state:
+        if not self.game_logic:
             return None
-
+        basic_result = self.game_logic.check_win_condition()
+        if basic_result:
+            return basic_result
+        alive_players = self.game_logic.get_alive_players()
         wolves = self.get_wolves()
         goods = self.get_goods()
-        alive_players = self.game_state.get_alive_players()
         total_alive = len(alive_players)
-
-        if total_alive == 0:
-            return "wolf"
-
-        # ===== 中立角色获胜判定 =====
-
-        # 1. 情侣第三方获胜判定（人狼链）- 使用is_love_chain_alone方法
-        if self.game_state.is_love_chain_alone():
-            return "neutral"
-
-        # 2. 吹笛人获胜判定
-        if self.game_state.flutist_id is not None:
-            flutist = self.game_state.players.get(self.game_state.flutist_id)
-            if flutist and flutist.is_alive():
-                # 使用GameState的is_cursed方法检查被迷惑状态
-                cursed_alive = [p for p in alive_players if self.game_state.is_cursed(p.id)]
-                if len(cursed_alive) == total_alive:
-                    return "neutral"
-
-        # ===== 好人获胜条件 =====
-        if len(wolves) == 0:
-            return "good"
-
-        # ===== 狼人获胜条件 =====
-
         if self.is_explosion_mode:
-            # 屠城局：狼人必须杀光所有好人
             if len(goods) == 0:
                 return "wolf"
-            if len(wolves) >= total_alive / 2:
+            # 使用整数除法避免浮点数比较问题
+            if len(wolves) >= total_alive // 2:
                 return "wolf"
         else:
-            # 标准局：狼人可以通过屠边获胜
-            # 1. 好人全部死亡
             if len(goods) == 0:
                 return "wolf"
-            # 2. 屠神：神职全部死亡（预言家、女巫、猎人、守卫、骑士、白痴）
-            alive_gods = self.get_gods()
+            alive_gods = self.game_logic.get_alive_gods()
             if len(alive_gods) == 0:
                 return "wolf"
-            # 3. 屠民：平民全部死亡
-            alive_villagers = self.get_villagers()
+            alive_villagers = self.game_logic.get_alive_villagers()
             if len(alive_villagers) == 0:
                 return "wolf"
-
         return None
 
     def handle_player_death(self, player_id: int, cause: str = "vote"):

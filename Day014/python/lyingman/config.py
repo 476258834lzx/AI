@@ -15,6 +15,7 @@ LLM_CONFIG = {
     "model": "/data/Workspace/models/Qwen/Qwen3-8B",
     "model_path": "/data/Workspace/models/Qwen/Qwen3-8B",
     "base_url": os.getenv("VLLM_BASE_URL", "http://localhost:8000/v1"),
+    "api_key": os.getenv("LLM_API_KEY", "EMPTY"),  # 从环境变量读取API Key
     "embedding_model": "bge-m3",
     "embedding_url": os.getenv("EMBEDDING_URL", "http://localhost:11434"),
     "temperature": 0.7,
@@ -28,6 +29,7 @@ def get_llm_config():
         return {
             "model": LLM_CONFIG["model"],
             "base_url": LLM_CONFIG["base_url"],
+            "api_key": LLM_CONFIG["api_key"],
             "temperature": LLM_CONFIG["temperature"],
             "streaming": False,
             "provider": "vllm",
@@ -44,6 +46,7 @@ def get_llm_config():
         return {
             "model": LLM_CONFIG["model"],
             "base_url": os.getenv("SGLANG_BASE_URL", "http://localhost:30000/v1"),
+            "api_key": LLM_CONFIG["api_key"],
             "temperature": LLM_CONFIG["temperature"],
             "streaming": False,
             "provider": "sglang",

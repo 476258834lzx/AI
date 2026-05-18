@@ -8,6 +8,7 @@ from .game_state import GameState, RoundPhase, NightPhase, PlayerStatus
 from .referee import Referee
 from .god import God
 from .player_agent import PlayerAgent
+from .roles import RoleType, WOLF_ROLE_TYPES
 
 
 class GameGraphState(TypedDict):
@@ -184,10 +185,10 @@ class WerewolfGraph:
     def check_first_night_phase(self, state: GameGraphState) -> str:
         """检查第一晚特殊流程"""
         if state["current_day"] == 1:
-            cupid_id = self._get_neutral_role_player(state, "丘比特")
+            cupid_id = self._get_neutral_role_player(state, RoleType.CUPID)
             if cupid_id is not None:
                 return "cupid"
-            wild_child_id = self._get_neutral_role_player(state, "野孩子")
+            wild_child_id = self._get_neutral_role_player(state, RoleType.WILD_CHILD)
             if wild_child_id is not None:
                 return "wild_child"
         return "continue"
@@ -201,24 +202,22 @@ class WerewolfGraph:
     def check_wolf_explode_during_speech(self, state: GameGraphState) -> str:
         """检查发言期间是否有狼人自爆"""
         # 检查是否有存活的狼人（除恶灵骑士外）
-        wolf_roles = ["狼人", "狼王", "白狼王", "狼美人"]
         for pid, player in state["game_state"].players.items():
-            if player.is_alive() and player.role and player.role.name in wolf_roles:
+            if player.is_alive() and player.role and player.role.role_type in WOLF_ROLE_TYPES:
                 return "explode"
         return "continue"
 
     def check_wolf_explode_during_vote(self, state: GameGraphState) -> str:
         """检查投票期间是否有狼人自爆"""
-        wolf_roles = ["狼人", "狼王", "白狼王", "狼美人"]
         for pid, player in state["game_state"].players.items():
-            if player.is_alive() and player.role and player.role.name in wolf_roles:
+            if player.is_alive() and player.role and player.role.role_type in WOLF_ROLE_TYPES:
                 return "explode"
         return "continue"
 
     def check_cupid_after(self, state: GameGraphState) -> str:
         """丘比特连线后检查是否需要野孩子环节"""
         if state["current_day"] == 1:
-            wild_child_id = self._get_neutral_role_player(state, "野孩子")
+            wild_child_id = self._get_neutral_role_player(state, RoleType.WILD_CHILD)
             if wild_child_id is not None:
                 return "wild_child"
         return "wolf_kill"
@@ -465,13 +464,13 @@ class WerewolfGraph:
                 continue
             if not player.role:
                 continue
-            role_name = player.role.name
-            # 排除恶灵骑士
-            if role_name == "恶灵骑士":
+            role_type = player.role.role_type
+            # 排除恶灵骑士（不能自爆）
+            if role_type == RoleType.EVIL_KNIGHT:
                 continue
             # 狼人角色可以自爆
-            if role_name in ["狼人", "狼王", "白狼王", "狼美人"]:
-                explode_candidates.append((pid, player, role_name))
+            if role_type in WOLF_ROLE_TYPES:
+                explode_candidates.append((pid, player, role_type))
 
         if not explode_candidates:
             state["current_phase"] = "explode_end"
@@ -479,7 +478,10 @@ class WerewolfGraph:
 
         # 选择自爆的狼人（白狼王优先）
         explode_candidates.sort(key=lambda x: {
-            "白狼王": 0, "狼王": 1, "狼美人": 2, "狼人": 3
+            RoleType.WHITE_WOLF_KING: 0,
+            RoleType.WOLF_KING: 1,
+            RoleType.WOLF_BEAUTY: 2,
+            RoleType.WEREWOLF: 3
         }.get(x[2], 99))
 
         explode_id, explode_player, explode_role = explode_candidates[0]
@@ -503,10 +505,12 @@ class WerewolfGraph:
         # 狼人自爆死亡
         explode_player.status = PlayerStatus.DEAD_DAY
         god.current_round.deaths.append(explode_id)
-        state["messages"].append(f"{explode_player.name}({explode_role})自爆死亡！")
+        from .roles import ROLE_DISPLAY_NAMES
+        role_display_name = ROLE_DISPLAY_NAMES.get(explode_role, str(explode_role))
+        state["messages"].append(f"{explode_player.name}({role_display_name})自爆死亡！")
 
         # 白狼王自爆可以带走一人
-        if explode_role == "白狼王":
+        if explode_role == RoleType.WHITE_WOLF_KING:
             alive_targets = [
                 pid for pid, p in game_state.players.items()
                 if p.is_alive() and pid != explode_id
@@ -548,34 +552,33 @@ class WerewolfGraph:
 
         return state
 
-    def _get_role_players(self, state: GameGraphState, role_name: str) -> list[int]:
+    def _get_role_players(self, state: GameGraphState, role_type: RoleType) -> list[int]:
         """获取特定角色的存活玩家ID"""
         game_state = state["game_state"]
         role_players = []
 
         for pid, player in game_state.players.items():
-            if player.is_alive() and player.role and player.role.name == role_name:
+            if player.is_alive() and player.role and player.role.role_type == role_type:
                 role_players.append(pid)
 
         return role_players
 
     def _get_wolf_players(self, state: GameGraphState) -> list[int]:
         """获取狼人玩家ID"""
-        wolf_roles = ["狼人", "狼王", "白狼王", "狼美人", "恶灵骑士"]
         game_state = state["game_state"]
         wolves = []
 
         for pid, player in game_state.players.items():
-            if player.is_alive() and player.role and player.role.name in wolf_roles:
+            if player.is_alive() and player.role and player.role.role_type in WOLF_ROLE_TYPES:
                 wolves.append(pid)
 
         return wolves
 
-    def _get_neutral_role_player(self, state: GameGraphState, role_name: str) -> Optional[int]:
+    def _get_neutral_role_player(self, state: GameGraphState, role_type: RoleType) -> Optional[int]:
         """获取特定中立角色的存活玩家ID"""
         game_state = state["game_state"]
         for pid, player in game_state.players.items():
-            if player.is_alive() and player.role and player.role.name == role_name:
+            if player.is_alive() and player.role and player.role.role_type == role_type:
                 return pid
         return None
 
@@ -585,7 +588,7 @@ class WerewolfGraph:
         players = state["players"]
 
         # 查找狼美人
-        wolf_beauty_ids = self._get_role_players(state, "狼美人")
+        wolf_beauty_ids = self._get_role_players(state, RoleType.WOLF_BEAUTY)
 
         if not wolf_beauty_ids:
             state["messages"].append("无存活狼美人")
@@ -619,7 +622,7 @@ class WerewolfGraph:
         game_state = state["game_state"]
         players = state["players"]
 
-        cupid_id = self._get_neutral_role_player(state, "丘比特")
+        cupid_id = self._get_neutral_role_player(state, RoleType.CUPID)
 
         if cupid_id is None:
             state["messages"].append("无存活丘比特")
@@ -668,7 +671,7 @@ class WerewolfGraph:
         game_state = state["game_state"]
         players = state["players"]
 
-        wild_child_id = self._get_neutral_role_player(state, "野孩子")
+        wild_child_id = self._get_neutral_role_player(state, RoleType.WILD_CHILD)
 
         if wild_child_id is None:
             state["messages"].append("无存活野孩子")
@@ -717,7 +720,7 @@ class WerewolfGraph:
         game_state = state["game_state"]
         players = state["players"]
 
-        fox_id = self._get_neutral_role_player(state, "狐狸")
+        fox_id = self._get_neutral_role_player(state, RoleType.FOX)
 
         if fox_id is None:
             state["messages"].append("无存活狐狸")
@@ -750,7 +753,7 @@ class WerewolfGraph:
         for tid in targets:
             target = game_state.players.get(tid)
             if target and target.role:
-                if "狼" in target.role.name:
+                if target.role.is_wolf():
                     has_wolf = True
                     break
 
@@ -771,7 +774,7 @@ class WerewolfGraph:
         game_state = state["game_state"]
         players = state["players"]
 
-        flutist_id = self._get_neutral_role_player(state, "吹笛人")
+        flutist_id = self._get_neutral_role_player(state, RoleType.FLUTIST)
 
         if flutist_id is None:
             state["messages"].append("无存活吹笛人")
@@ -810,7 +813,7 @@ class WerewolfGraph:
         """熊咆哮检查"""
         game_state = state["game_state"]
 
-        bear_id = self._get_neutral_role_player(state, "熊")
+        bear_id = self._get_neutral_role_player(state, RoleType.BEAR)
 
         if bear_id is None:
             state["messages"].append("无存活熊")
@@ -833,7 +836,7 @@ class WerewolfGraph:
         for adjacent_id in [left_id, right_id]:
             adjacent = game_state.players.get(adjacent_id)
             if adjacent and adjacent.is_alive() and adjacent.role:
-                if "狼" in adjacent.role.name:
+                if adjacent.role.is_wolf():
                     has_wolf_nearby = True
                     break
 
@@ -935,7 +938,7 @@ class WerewolfGraph:
         game_state = state["game_state"]
         players = state["players"]
 
-        seers = self._get_role_players(state, "预言家")
+        seers = self._get_role_players(state, RoleType.PROPHET)
 
         if not seers:
             state["messages"].append("无存活预言家")
@@ -954,12 +957,12 @@ class WerewolfGraph:
         if target:
             target_player = game_state.players.get(target)
             if target_player and target_player.role:
-                if target_player.role.name == "恶灵骑士":
+                if target_player.role.role_type == RoleType.EVIL_KNIGHT:
                     # 恶灵骑士：查验显示狼人，但次日反伤预言家
                     result = "狼人"
                     game_state.evil_knight_checked_by = seer_id
                     state["messages"].append(f"预言家查验了{target_player.name}: 狼人（实际为恶灵骑士，将触发反伤）")
-                elif target_player.role.name.endswith("狼"):
+                elif target_player.role.is_wolf():
                     result = "狼人"
                     state["messages"].append(f"预言家查验了{target_player.name}: 狼人")
                 else:
@@ -992,7 +995,7 @@ class WerewolfGraph:
         game_state = state["game_state"]
         players = state["players"]
 
-        witches = self._get_role_players(state, "女巫")
+        witches = self._get_role_players(state, RoleType.WITCH)
 
         if not witches:
             state["messages"].append("无存活女巫")
@@ -1033,7 +1036,7 @@ class WerewolfGraph:
         game_state = state["game_state"]
         players = state["players"]
 
-        witches = self._get_role_players(state, "女巫")
+        witches = self._get_role_players(state, RoleType.WITCH)
 
         if not witches:
             state["messages"].append("无存活女巫")
@@ -1059,7 +1062,7 @@ class WerewolfGraph:
         if target:
             target_player = game_state.players.get(target)
             if target_player and target_player.role:
-                if target_player.role.name == "恶灵骑士":
+                if target_player.role.role_type == RoleType.EVIL_KNIGHT:
                     # 恶灵骑士反伤：女巫毒恶灵骑士，女巫自己死
                     game_state.evil_knight_poisoned_by = witch_id
                     state["messages"].append(f"女巫试图毒{target_player.name}，但被恶灵骑士反伤！")
@@ -1085,7 +1088,7 @@ class WerewolfGraph:
         game_state = state["game_state"]
         players = state["players"]
 
-        guardians = self._get_role_players(state, "守卫")
+        guardians = self._get_role_players(state, RoleType.GUARDIAN)
 
         if not guardians:
             state["messages"].append("无存活守卫")
@@ -1157,7 +1160,7 @@ class WerewolfGraph:
                 # 检查狼美人是否在死亡列表中
                 for pid in deaths:
                     player = game_state.players.get(pid)
-                    if player and player.role and player.role.name == "狼美人":
+                    if player and player.role and player.role.role_type == RoleType.WOLF_BEAUTY:
                         deaths.append(wolf_beauty_charm)
                         state["messages"].append(f"狼美人死亡，带走了{charm_target_player.name}！")
                         break

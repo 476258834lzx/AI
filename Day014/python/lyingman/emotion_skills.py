@@ -109,8 +109,10 @@ class EmotionSystem:
     def update_emotion(self, emotion: str, delta: float):
         """更新情绪强度"""
         if emotion in self.emotion_intensity:
+            # 限制 delta 在合理范围内，防止极端值
+            clamped_delta = max(-0.3, min(0.3, delta))
             self.emotion_intensity[emotion] = max(
-                0.0, min(1.0, self.emotion_intensity[emotion] + delta)
+                0.0, min(1.0, self.emotion_intensity[emotion] + clamped_delta)
             )
 
     def get_speech_prompt(self, context: dict) -> str:
@@ -220,15 +222,41 @@ class EmotionSystem:
         return "calm"
 
 
-# 全局情绪系统实例（按玩家ID存储）
-_player_emotion_systems: dict[int, EmotionSystem] = {}
+# ===== 情绪系统管理器 =====
+
+class EmotionSystemManager:
+    """情绪系统管理器 - 替代全局字典"""
+
+    def __init__(self):
+        self._systems: dict[int, EmotionSystem] = {}
+
+    def get(self, player_id: int) -> EmotionSystem:
+        """获取玩家情绪系统"""
+        if player_id not in self._systems:
+            self._systems[player_id] = EmotionSystem()
+        return self._systems[player_id]
+
+    def create(self, player_id: int, primary_style: str = "rational",
+               secondary_style: Optional[str] = None) -> EmotionSystem:
+        """为玩家创建情绪系统"""
+        self._systems[player_id] = EmotionSystem(
+            primary_style=primary_style,
+            secondary_style=secondary_style,
+        )
+        return self._systems[player_id]
+
+    def clear(self):
+        """清除所有情绪系统"""
+        self._systems.clear()
+
+
+# 全局默认管理器（向后兼容）
+_default_manager = EmotionSystemManager()
 
 
 def get_player_emotion_system(player_id: int) -> EmotionSystem:
-    """获取玩家情绪系统"""
-    if player_id not in _player_emotion_systems:
-        _player_emotion_systems[player_id] = EmotionSystem()
-    return _player_emotion_systems[player_id]
+    """获取玩家情绪系统（使用默认管理器）"""
+    return _default_manager.get(player_id)
 
 
 def create_emotion_system(
@@ -236,13 +264,8 @@ def create_emotion_system(
     primary_style: str = "rational",
     secondary_style: Optional[str] = None,
 ) -> EmotionSystem:
-    """为玩家创建情绪系统"""
-    system = EmotionSystem(
-        primary_style=primary_style,
-        secondary_style=secondary_style,
-    )
-    _player_emotion_systems[player_id] = system
-    return system
+    """为玩家创建情绪系统（使用默认管理器）"""
+    return _default_manager.create(player_id, primary_style, secondary_style)
 
 
 @tool
@@ -308,12 +331,24 @@ def get_strategy_recommendation(player_id: int, context: str) -> str:
 
     Args:
         player_id: 玩家ID
-        context: 当前游戏情境描述
+        context: 当前游戏情境描述（JSON格式）
 
     Returns:
         推荐的策略类型和描述
     """
+    import json
+
     system = get_player_emotion_system(player_id)
-    strategy = system.choose_strategy(eval(context) if context else {})
+
+    # 使用 json.loads 替代 eval() 防止注入攻击
+    parsed_context = {}
+    if context:
+        try:
+            parsed_context = json.loads(context)
+        except (json.JSONDecodeError, TypeError):
+            # 如果解析失败，使用空上下文，不执行用户输入
+            parsed_context = {}
+
+    strategy = system.choose_strategy(parsed_context)
     strategy_info = STRATEGIES[strategy]
     return f"推荐策略【{strategy_info['name']}】：{strategy_info['description']}"

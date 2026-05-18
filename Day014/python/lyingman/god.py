@@ -19,7 +19,7 @@ class God:
             phase=phase,
             actions=[],
             deaths=[],
-            revives=[],
+            healed_players=[],  # 与 Round 字段名一致
         )
         self.game_state.current_phase = phase
         return self.current_round
@@ -186,6 +186,8 @@ class God:
         # ===== 10. 重置夜间状态 =====
         self.game_state.wolf_kill_target = None
         self.game_state.seer_check_result = None
+        self.game_state.wolf_beauty_charm_target = None  # 重置狼美人魅惑目标
+        self.game_state.hunter_shoot_target = None  # 重置猎人开枪目标
         # 注意：witch_heal_used 和 witch_poison_used 是永久消耗标志，不能重置
         self.game_state.evil_knight_checked_by = None
         self.game_state.evil_knight_poisoned_by = None
@@ -222,10 +224,10 @@ class God:
             ]
             summary_parts.append(f"死亡: {', '.join(death_names)}")
 
-        if self.current_round.revives:
+        if self.current_round.healed_players:
             revive_names = [
                 self.game_state.players[pid].name
-                for pid in self.current_round.revives
+                for pid in self.current_round.healed_players
                 if pid in self.game_state.players
             ]
             summary_parts.append(f"救人: {', '.join(revive_names)}")
@@ -239,7 +241,7 @@ class God:
                 "day": r.day,
                 "phase": r.phase.value,
                 "deaths": r.deaths,
-                "revives": r.revives,
+                "healed_players": r.healed_players,
             }
             for r in self.game_state.round_history
         ]

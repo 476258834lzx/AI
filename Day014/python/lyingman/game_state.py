@@ -1,8 +1,11 @@
 """游戏状态定义"""
 from enum import Enum
 from dataclasses import dataclass, field
-from typing import Optional
-from .roles import Camp
+from typing import Optional, TYPE_CHECKING
+from .roles import Camp, RoleType
+
+if TYPE_CHECKING:
+    from .roles import WOLF_ROLE_TYPES, GOD_ROLE_TYPES, GOOD_ROLE_TYPES
 
 
 class PlayerStatus(Enum):
@@ -58,10 +61,28 @@ class Role:
     name: str
     description: str
     camp: Camp = Camp.GOOD  # 默认好人阵营
+    role_type: Optional[RoleType] = None  # 角色类型枚举关联
     can_vote: bool = True
     can_be_sheriff: bool = True
     can_shoot_on_death: bool = False  # 死亡时能否开枪（猎人）
     shoot_target_required: bool = False  # 是否需要选择开枪目标
+
+    def is_wolf(self) -> bool:
+        """检查是否为狼人角色"""
+        if self.role_type:
+            from .roles import WOLF_ROLE_TYPES
+            return self.role_type in WOLF_ROLE_TYPES
+        # 向后兼容：fallback 到名称判断
+        return "狼" in self.name and self.name != "熊"
+
+    def is_god(self) -> bool:
+        """检查是否为神职"""
+        if self.role_type:
+            from .roles import GOD_ROLE_TYPES
+            return self.role_type in GOD_ROLE_TYPES
+        # 向后兼容
+        god_names = ["预言家", "女巫", "猎人", "守卫", "骑士"]
+        return self.name in god_names
 
     def to_dict(self) -> dict:
         return {
@@ -133,7 +154,8 @@ class Round:
     phase: RoundPhase
     actions: list = field(default_factory=list)  # NightAction or DayAction
     deaths: list = field(default_factory=list)  # [player_id, ...]
-    revives: list = field(default_factory=list)  # [player_id, ...]
+    # 重命名避免与 GameState.revives 冲突
+    healed_players: list = field(default_factory=list)  # 被女巫救活的玩家ID列表
 
 
 @dataclass
@@ -300,10 +322,11 @@ class GameState:
                 lover_id = self.get_lover(pid)
                 if p and lover_id is not None:
                     lover = self.players.get(lover_id)
-                    if p.is_alive() and lover and lover.is_alive():
+                    # 添加 role 非空检查
+                    if p.is_alive() and lover and lover.is_alive() and p.role and lover.role:
                         # 检查是否是人狼链（一人是狼，一人不是狼）
-                        p_is_wolf = self._is_wolf_role(p.role.name) if p.role else False
-                        l_is_wolf = self._is_wolf_role(lover.role.name) if lover.role else False
+                        p_is_wolf = self._is_wolf_role(p.role.name)
+                        l_is_wolf = self._is_wolf_role(lover.role.name)
                         if p_is_wolf != l_is_wolf:
                             cupid_or_lover_ids = [pid, lover_id]
                             break

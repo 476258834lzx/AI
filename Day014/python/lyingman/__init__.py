@@ -11,6 +11,7 @@ from .player_agent import PlayerAgent, HumanPlayerAgent
 from .referee import Referee
 from .god import God
 from .graph import WerewolfGraph
+from .game_logic import GameLogic
 from .config import get_llm_config, get_embedding_config
 from .knowledge_base import KnowledgeBase, init_knowledge_base, GAME_REPLAYS
 from .emotion_skills import (
@@ -30,7 +31,7 @@ __all__ = [
     # Agent
     "PlayerAgent", "HumanPlayerAgent",
     # 游戏组件
-    "Referee", "God", "WerewolfGraph",
+    "Referee", "God", "WerewolfGraph", "GameLogic",
     # 配置
     "get_llm_config", "get_embedding_config",
     # 知识库

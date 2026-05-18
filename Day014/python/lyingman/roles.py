@@ -62,6 +62,45 @@ class RoleType(Enum):
         return self.get_camp() == Camp.NEUTRAL
 
 
+# ===== 角色类型集合 =====
+
+WOLF_ROLE_TYPES: set[RoleType] = {
+    RoleType.WEREWOLF,
+    RoleType.WOLF_KING,
+    RoleType.WHITE_WOLF_KING,
+    RoleType.WOLF_BEAUTY,
+    RoleType.EVIL_KNIGHT,
+}
+
+GOD_ROLE_TYPES: set[RoleType] = {
+    RoleType.PROPHET,
+    RoleType.WITCH,
+    RoleType.HUNTER,
+    RoleType.GUARDIAN,
+    RoleType.KNIGHT,
+    RoleType.IDIOT,
+}
+
+GOOD_ROLE_TYPES: set[RoleType] = {
+    RoleType.VILLAGER,
+    RoleType.PROPHET,
+    RoleType.WITCH,
+    RoleType.HUNTER,
+    RoleType.GUARDIAN,
+    RoleType.KNIGHT,
+    RoleType.IDIOT,
+}
+
+NEUTRAL_ROLE_TYPES: set[RoleType] = {
+    RoleType.CUPID,
+    RoleType.FLUTIST,
+    RoleType.WILD_CHILD,
+    RoleType.FOX,
+    RoleType.BEAR,
+    RoleType.BLOOD_MOON,
+}
+
+
 # 角色显示名称映射
 ROLE_DISPLAY_NAMES = {
     RoleType.VILLAGER: "平民",

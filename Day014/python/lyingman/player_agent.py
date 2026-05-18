@@ -1,20 +1,136 @@
 """玩家Agent - 支持vllm/ollama/sglang多种后端"""
 import json
+import time
+import re
+import asyncio
 from typing import Optional, Callable
-from langchain_ollama import ChatOllama
-from langchain_openai import ChatOpenAI
-from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
-from langchain_core.tools import tool
 
 from .game_state import GameState, Player
 from .roles import RoleType
 from .tools import get_available_tools
 from .emotion_skills import get_player_emotion_system, create_emotion_system
 from .config import get_llm_config, LLMProvider
+from .llm_pool import get_llm_pool, LLMResponse, LLMRequest, LLMPool
+
+
+# LLM调用配置
+LLM_TIMEOUT = 30  # 超时时间（秒）
+LLM_MAX_RETRIES = 3  # 最大重试次数
+LLM_RETRY_DELAY = 2  # 重试间隔（秒）
+MAX_CONVERSATION_HISTORY = 50  # 对话历史最大条数
+MAX_PROMPT_LENGTH = 500  # prompt最大长度
+MAX_PLAYER_NAME_LENGTH = 50  # 玩家名称最大长度
 
 
 class PlayerAgent:
-    """玩家Agent"""
+    """玩家Agent - 使用共享LLM连接池"""
+
+    _llm_pool = None  # 类级别的LLM池（所有实例共享）
+
+    @classmethod
+    def get_llm_pool(cls):
+        """获取共享的LLM连接池"""
+        if cls._llm_pool is None:
+            cls._llm_pool = get_llm_pool(pool_size=3, max_concurrent_per_client=5)
+        return cls._llm_pool
+
+    @classmethod
+    async def parallel_speak(
+        cls,
+        players: list["PlayerAgent"],
+        prompt: str = "",
+    ) -> dict[int, str]:
+        """
+        并行发言 - 多个玩家同时发言
+
+        Args:
+            players: PlayerAgent列表
+            prompt: 发言提示
+
+        Returns:
+            {player_id: speech, ...}
+        """
+        if not players:
+            return {}
+
+        # 收集所有玩家的消息
+        requests = []
+        player_map = {}
+
+        for player in players:
+            messages = player.get_speak_messages(prompt)
+            requests.append((player.player_id, messages))
+            player_map[player.player_id] = player
+
+        # 使用LLM池进行批量推理
+        pool = cls.get_llm_pool()
+        results = await pool.batch_inference(requests)
+
+        # 处理结果
+        speeches = {}
+        for player_id, result in results.items():
+            player = player_map.get(player_id)
+            if player and result.success:
+                speech = result.content
+                # 应用情绪调整
+                speech = player.emotion_system.generate_speech_with_emotion(speech)
+                speeches[player_id] = speech
+
+                # 更新对话历史
+                player._add_to_history("ai", speech)
+            else:
+                speeches[player_id] = f"[推理失败: {result.error if hasattr(result, 'error') else 'Unknown'}]"
+
+        return speeches
+
+    @classmethod
+    def parallel_speak_sync(
+        cls,
+        players: list["PlayerAgent"],
+        prompt: str = "",
+    ) -> dict[int, str]:
+        """
+        并行发言（同步版本）
+
+        Args:
+            players: PlayerAgent列表
+            prompt: 发言提示
+
+        Returns:
+            {player_id: speech, ...}
+        """
+        if not players:
+            return {}
+
+        # 收集所有玩家的消息
+        requests = []
+        player_map = {}
+
+        for player in players:
+            messages = player.get_speak_messages(prompt)
+            requests.append((player.player_id, messages))
+            player_map[player.player_id] = player
+
+        # 使用LLM池进行批量推理
+        pool = cls.get_llm_pool()
+        results = pool.batch_inference_sync(requests)
+
+        # 处理结果
+        speeches = {}
+        for player_id, result in results.items():
+            player = player_map.get(player_id)
+            if player and result.success:
+                speech = result.content
+                # 应用情绪调整
+                speech = player.emotion_system.generate_speech_with_emotion(speech)
+                speeches[player_id] = speech
+
+                # 更新对话历史
+                player._add_to_history("ai", speech)
+            else:
+                speeches[player_id] = f"[推理失败: {result.error if hasattr(result, 'error') else 'Unknown'}]"
+
+        return speeches
 
     def __init__(
         self,
@@ -31,27 +147,8 @@ class PlayerAgent:
             primary_style="rational",
         )
 
-        self._init_llm()
-
-    def _init_llm(self):
-        """初始化LLM客户端"""
-        llm_config = get_llm_config()
-        provider = llm_config.get("provider", "ollama")
-
-        if provider == "vllm" or provider == "sglang":
-            self.llm = ChatOpenAI(
-                model=llm_config["model"],
-                base_url=llm_config["base_url"],
-                api_key="EMPTY",
-                temperature=llm_config.get("temperature", 0.7),
-            )
-        else:
-            self.llm = ChatOllama(
-                model=llm_config["model"],
-                base_url=llm_config["base_url"],
-                temperature=llm_config.get("temperature", 0.7),
-                keep_alive="5m",
-            )
+        # 不再独立初始化LLM，使用共享池
+        self._llm_config = get_llm_config()
 
     def set_game_state(self, game_state: GameState):
         """设置游戏状态"""
@@ -67,9 +164,10 @@ class PlayerAgent:
 
     def get_available_tools(self) -> list:
         """获取可用工具"""
-        role = self.get_role()
-        if role:
-            return get_available_tools(role)
+        if self.game_state:
+            player = self.game_state.players.get(self.player_id)
+            if player and player.role and player.role.role_type:
+                return get_available_tools(player.role.role_type)
         return []
 
     def _get_role_strategy(self, role: str) -> str:
@@ -226,7 +324,9 @@ class PlayerAgent:
 """
         for p in alive_players:
             role_info = f"【{p.role.name}】" if p.role and p.id == self.player_id else ""
-            context += f"  ID:{p.id} {p.name} {role_info}\n"
+            # 截断过长的玩家名称
+            name = p.name[:MAX_PLAYER_NAME_LENGTH]
+            context += f"  ID:{p.id} {name} {role_info}\n"
 
         return context
 
@@ -251,27 +351,142 @@ class PlayerAgent:
             return {"error": f"未知动作类型: {action_type}"}
 
     def speak(self, prompt: str = "") -> dict:
-        """发言"""
+        """发言（同步，使用共享LLM池）"""
+        # prompt 输入验证和过滤
+        sanitized_prompt = self._sanitize_input(prompt, MAX_PROMPT_LENGTH)
+
         messages = [
             ("system", self.get_system_prompt()),
             ("human", self.get_current_context()),
         ]
 
-        if prompt:
-            messages.append(("human", prompt))
+        if sanitized_prompt:
+            messages.append(("human", sanitized_prompt))
 
         messages.append(("human", "请发表你的发言："))
 
-        response = self.llm.invoke(messages)
+        response = self._invoke_llm_with_retry(messages)
         speech = response.content if hasattr(response, "content") else str(response)
 
         # 应用情绪调整
         speech = self.emotion_system.generate_speech_with_emotion(speech)
 
+        # 更新对话历史
+        self._add_to_history("human", sanitized_prompt or "")
+        self._add_to_history("ai", speech)
+
         return {
             "player_id": self.player_id,
             "speech": speech,
         }
+
+    async def a_speak(self, prompt: str = "") -> dict:
+        """异步发言（使用共享LLM池）"""
+        # prompt 输入验证和过滤
+        sanitized_prompt = self._sanitize_input(prompt, MAX_PROMPT_LENGTH)
+
+        messages = [
+            ("system", self.get_system_prompt()),
+            ("human", self.get_current_context()),
+        ]
+
+        if sanitized_prompt:
+            messages.append(("human", sanitized_prompt))
+
+        messages.append(("human", "请发表你的发言："))
+
+        response = await self._ainvoke_llm_with_retry(messages)
+        speech = response.content if hasattr(response, "content") else str(response)
+
+        # 应用情绪调整
+        speech = self.emotion_system.generate_speech_with_emotion(speech)
+
+        # 更新对话历史
+        self._add_to_history("human", sanitized_prompt or "")
+        self._add_to_history("ai", speech)
+
+        return {
+            "player_id": self.player_id,
+            "speech": speech,
+        }
+
+    def get_speak_messages(self, prompt: str = "") -> list:
+        """获取发言用的消息列表（用于并发推理）"""
+        sanitized_prompt = self._sanitize_input(prompt, MAX_PROMPT_LENGTH)
+
+        messages = [
+            ("system", self.get_system_prompt()),
+            ("human", self.get_current_context()),
+        ]
+
+        if sanitized_prompt:
+            messages.append(("human", sanitized_prompt))
+
+        messages.append(("human", "请发表你的发言："))
+        return messages
+
+    def _sanitize_input(self, text: str, max_length: int) -> str:
+        """输入验证和过滤"""
+        if not text:
+            return ""
+        # 限制长度
+        text = text[:max_length]
+        # 移除控制字符
+        text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', text)
+        return text
+
+    def _add_to_history(self, role: str, content: str):
+        """添加对话历史（带滑动窗口）"""
+        if content:
+            self.conversation_history.append({"role": role, "content": content})
+            # 限制历史长度
+            if len(self.conversation_history) > MAX_CONVERSATION_HISTORY:
+                self.conversation_history = self.conversation_history[-MAX_CONVERSATION_HISTORY:]
+
+    def _invoke_llm_with_retry(self, messages: list) -> any:
+        """带重试机制的LLM调用（使用共享LLM池）"""
+        pool = self.get_llm_pool()
+        last_error = None
+
+        for attempt in range(LLM_MAX_RETRIES):
+            try:
+                response = pool.invoke(messages)
+                if response.success:
+                    return response.content
+                else:
+                    last_error = response.error
+            except Exception as e:
+                last_error = e
+                if attempt < LLM_MAX_RETRIES - 1:
+                    import time
+                    time.sleep(LLM_RETRY_DELAY)
+                    continue
+
+        raise RuntimeError(f"LLM调用失败，已重试{LLM_MAX_RETRIES}次: {last_error}")
+
+    async def _ainvoke_llm_with_retry(self, messages: list) -> any:
+        """异步带重试机制的LLM调用（使用共享LLM池）"""
+        pool = self.get_llm_pool()
+
+        for attempt in range(LLM_MAX_RETRIES):
+            try:
+                response = await pool._async_invoke(0, messages)
+                if response.success:
+                    return response.content
+                else:
+                    if attempt < LLM_MAX_RETRIES - 1:
+                        import asyncio
+                        await asyncio.sleep(LLM_RETRY_DELAY)
+                        continue
+                    else:
+                        raise RuntimeError(f"LLM调用失败: {response.error}")
+            except Exception as e:
+                if attempt < LLM_MAX_RETRIES - 1:
+                    import asyncio
+                    await asyncio.sleep(LLM_RETRY_DELAY)
+                    continue
+                else:
+                    raise RuntimeError(f"LLM调用失败: {str(e)}")
 
     def vote(self, candidates: list[int]) -> int:
         """投票"""
@@ -282,7 +497,9 @@ class PlayerAgent:
         for cid in candidates:
             player = self.game_state.players.get(cid)
             if player:
-                candidates_info.append(f"ID:{cid} {player.name}")
+                # 截断过长的玩家名称
+                name = player.name[:MAX_PLAYER_NAME_LENGTH]
+                candidates_info.append(f"ID:{cid} {name}")
 
         prompt = f"""请投票。候选人：
 {chr(10).join(candidates_info)}
@@ -295,24 +512,27 @@ class PlayerAgent:
             ("human", prompt),
         ]
 
-        response = self.llm.invoke(messages)
+        response = self._invoke_llm_with_retry(messages)
         content = response.content if hasattr(response, "content") else str(response)
 
-        # 解析投票目标
-        try:
-            # 提取数字
-            import re
-            numbers = re.findall(r'\d+', content)
-            for num in numbers:
-                target_id = int(num)
+        # 解析投票目标 - 更精确的正则匹配
+        # 优先匹配明确的"投给ID:X"或"投票给X"格式
+        patterns = [
+            r'投[给]?\s*ID[：:]\s*(\d+)',
+            r'投票[给]?\s*(\d+)',
+            r'选择[给]?\s*(\d+)',
+            r'\b(\d+)\b',  # 最后才使用通用数字匹配
+        ]
+
+        for pattern in patterns:
+            match = re.search(pattern, content)
+            if match:
+                target_id = int(match.group(1))
                 if target_id in candidates:
                     return target_id
-        except (ValueError, re.error):
-            # 解析失败，默认选择第一个
-            pass
 
-        # 默认选择第一个
-        return candidates[0]
+        # 无法解析时抛出异常而不是隐式选择第一个
+        raise ValueError(f"无法从回复中解析有效的投票目标: {content[:100]}")
 
     def use_skill(self, skill_name: str, target_id: Optional[int] = None) -> dict:
         """使用技能"""
@@ -356,11 +576,13 @@ class PlayerAgent:
         if night_phase == "wolf_kill":
             # 狼人选择刀人目标
             alive = self.game_state.get_alive_players()
+            # 排除狼人阵营，选择好人目标
+            non_wolf = [p for p in alive if not (p.role and p.role.is_wolf())]
             # 优先刀神
-            for p in alive:
+            for p in non_wolf:
                 if p.role and p.role.name in ["预言家", "女巫", "猎人"]:
                     return p.id
-            return alive[0].id if alive else None
+            return non_wolf[0].id if non_wolf else None
 
         elif night_phase == "seer_check":
             # 预言家查验
@@ -379,12 +601,22 @@ class PlayerAgent:
         elif night_phase == "guardian_protect":
             # 守卫守护
             alive = self.game_state.get_alive_players()
+            # 排除自己
+            alive = [p for p in alive if p.id != self.player_id]
+
+            if not alive:
+                return None  # 只有自己存活，跳过守护
+
             # 优先守神
             for p in alive:
                 if p.role and p.role.name in ["预言家", "女巫"]:
                     if p.id != self.game_state.guardian_last_protect:
                         return p.id
-            return alive[0].id if alive else None
+            # 如果没有可守的神职，选择没被连续守护的玩家
+            for p in alive:
+                if p.id != self.game_state.guardian_last_protect:
+                    return p.id
+            return None  # 所有可守目标都被连续守护，跳过
 
         elif night_phase == "witch_poison":
             # 女巫毒人（AI默认跳过）
@@ -446,7 +678,7 @@ class PlayerAgent:
             ("human", prompt),
         ]
 
-        response = self.llm.invoke(messages)
+        response = self._invoke_llm_with_retry(messages)
         content = response.content if hasattr(response, "content") else str(response)
 
         # 解析目标ID
@@ -466,7 +698,27 @@ class PlayerAgent:
     def wolf_confirm_kill(self, target_id: int) -> dict:
         """狼人确认刀人"""
         target_player = self.game_state.players.get(target_id)
-        target_name = target_player.name if target_player else f"ID:{target_id}"
+
+        # 检查目标是否存在且存活
+        if not target_player:
+            return {
+                "player_id": self.player_id,
+                "target_id": target_id,
+                "confirmed": False,
+                "error": f"目标 ID:{target_id} 不存在",
+                "message": f"错误：目标玩家不存在"
+            }
+
+        if not target_player.is_alive():
+            return {
+                "player_id": self.player_id,
+                "target_id": target_id,
+                "confirmed": False,
+                "error": f"目标 ID:{target_id} 已死亡",
+                "message": f"错误：目标玩家已死亡"
+            }
+
+        target_name = target_player.name
 
         return {
             "player_id": self.player_id,
@@ -503,7 +755,7 @@ class PlayerAgent:
             ("human", prompt),
         ]
 
-        response = self.llm.invoke(messages)
+        response = self._invoke_llm_with_retry(messages)
         content = response.content if hasattr(response, "content") else str(response)
 
         # 检查是否选择不开枪
@@ -529,7 +781,7 @@ class PlayerAgent:
             ("human", f"问题: {question}\n请分析并回答："),
         ]
 
-        response = self.llm.invoke(messages)
+        response = self._invoke_llm_with_retry(messages)
         return response.content if hasattr(response, "content") else str(response)
 
     def decide_cupid_link(self, candidates: list[int]) -> dict:
@@ -559,7 +811,7 @@ class PlayerAgent:
             ("human", prompt),
         ]
 
-        response = self.llm.invoke(messages)
+        response = self._invoke_llm_with_retry(messages)
         content = response.content if hasattr(response, "content") else str(response)
 
         import re
@@ -608,7 +860,7 @@ class PlayerAgent:
             ("human", prompt),
         ]
 
-        response = self.llm.invoke(messages)
+        response = self._invoke_llm_with_retry(messages)
         content = response.content if hasattr(response, "content") else str(response)
 
         import re
@@ -645,7 +897,7 @@ class PlayerAgent:
             ("human", prompt),
         ]
 
-        response = self.llm.invoke(messages)
+        response = self._invoke_llm_with_retry(messages)
         content = response.content if hasattr(response, "content") else str(response)
 
         import re
@@ -691,7 +943,7 @@ class PlayerAgent:
             ("human", prompt),
         ]
 
-        response = self.llm.invoke(messages)
+        response = self._invoke_llm_with_retry(messages)
         content = response.content if hasattr(response, "content") else str(response)
 
         import re

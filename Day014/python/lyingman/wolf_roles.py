@@ -1,63 +1,32 @@
 """狼人阵营角色定义"""
-from .roles import RoleType, Camp, ROLE_DISPLAY_NAMES
+from .roles import RoleType, Camp
+from .role_definitions import get_role_definition
 from .game_state import Role
 
 
 def get_werewolf_role() -> Role:
     """狼人 - 每晚刀人"""
-    return Role(
-        name=ROLE_DISPLAY_NAMES[RoleType.WEREWOLF],
-        description="每晚可以与其他狼人一起选择刀杀一名玩家。",
-        camp=Camp.WOLF,
-        can_vote=True,
-        can_be_sheriff=True,
-    )
+    return get_role_definition(RoleType.WEREWOLF).create_role()
 
 
 def get_wolf_king_role() -> Role:
     """狼王 - 死亡带走一人"""
-    return Role(
-        name=ROLE_DISPLAY_NAMES[RoleType.WOLF_KING],
-        description="死亡时可以开枪带走一名玩家。被投票出局时无法发动技能。",
-        camp=Camp.WOLF,
-        can_vote=True,
-        can_be_sheriff=True,
-        can_shoot_on_death=True,
-    )
+    return get_role_definition(RoleType.WOLF_KING).create_role()
 
 
 def get_white_wolf_king_role() -> Role:
     """白狼王 - 自爆可带人"""
-    return Role(
-        name=ROLE_DISPLAY_NAMES[RoleType.WHITE_WOLF_KING],
-        description="白天可以自爆带走一名玩家，自爆后直接进入黑夜。",
-        camp=Camp.WOLF,
-        can_vote=True,
-        can_be_sheriff=True,
-    )
+    return get_role_definition(RoleType.WHITE_WOLF_KING).create_role()
 
 
 def get_wolf_beauty_role() -> Role:
     """狼美人 - 魅惑带人"""
-    return Role(
-        name=ROLE_DISPLAY_NAMES[RoleType.WOLF_BEAUTY],
-        description="每晚可以魅惑一名玩家。死亡时自动带走被魅惑的玩家。",
-        camp=Camp.WOLF,
-        can_vote=True,
-        can_be_sheriff=True,
-    )
+    return get_role_definition(RoleType.WOLF_BEAUTY).create_role()
 
 
 def get_evil_knight_role() -> Role:
     """恶灵骑士 - 免疫夜间伤害，被查验/毒杀会反伤"""
-    return Role(
-        name=ROLE_DISPLAY_NAMES[RoleType.EVIL_KNIGHT],
-        description="免疫夜间伤害。预言家查验后次日死亡，被女巫毒杀时女巫死亡。",
-        camp=Camp.WOLF,
-        can_vote=True,
-        can_be_sheriff=True,
-        can_shoot_on_death=False,  # 恶灵骑士死亡不会带走人
-    )
+    return get_role_definition(RoleType.EVIL_KNIGHT).create_role()
 
 
 # 角色创建函数映射

@@ -1,1 +1,1 @@
-cd /data/Workspace/airelearn/Day014/python/lyingman && nohup python -m vllm.entrypoints.openai.api_server --model /data/Workspace/models/Qwen/Qwen3-8B --host 0.0.0.0 --port 8000 --gpu-memory-utilization 0.95 > vllm_server.log 2>&1 &
+cd /data/Workspace/airelearn/Day014/python/lyingman && nohup bash -c "export FLASHINFER_DISABLE_VERSION_CHECK=1 && python -m vllm.entrypoints.openai.api_server --model /data/Workspace/models/Qwen/Qwen3 --host 0.0.0.0 --port 8000 --gpu-memory-utilization 0.95" > vllm_server.log 2>&1 &
