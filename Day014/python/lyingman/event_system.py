@@ -1,8 +1,11 @@
 """事件驱动系统"""
+import logging
 from typing import Callable, Dict, List, Any, Set
 from dataclasses import dataclass, field
 from enum import Enum
 import threading
+
+logger = logging.getLogger(__name__)
 
 
 class EventType(Enum):
@@ -113,14 +116,14 @@ class EventBus:
                     try:
                         callback(event)
                     except Exception as e:
-                        print(f"事件处理错误: {e}")
+                        logger.error(f"事件处理错误: {e}")
 
             # 调用全局订阅者
             for callback in self._global_subscribers:
                 try:
                     callback(event)
                 except Exception as e:
-                    print(f"全局事件处理错误: {e}")
+                    logger.error(f"全局事件处理错误: {e}")
 
     def get_history(self, event_type: EventType = None, limit: int = 100) -> List[GameEvent]:
         """获取事件历史"""

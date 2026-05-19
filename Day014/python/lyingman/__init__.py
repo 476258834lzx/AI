@@ -20,6 +20,9 @@ from .emotion_skills import (
     get_speech_guidance, adjust_emotion, apply_emotion_to_speech, get_strategy_recommendation
 )
 from .tools import get_available_tools, get_night_action_tools
+from .player_io import HumanPlayerIO
+from .player_strategies import get_role_strategy, is_wolf_role, is_god_role, is_neutral_role
+from .config_loader import load_role_config, get_role_configs, get_special_wolf_pool
 
 __all__ = [
     # 状态
@@ -42,4 +45,10 @@ __all__ = [
     "get_speech_guidance", "adjust_emotion", "apply_emotion_to_speech", "get_strategy_recommendation",
     # 技能
     "get_available_tools", "get_night_action_tools",
+    # 玩家IO
+    "HumanPlayerIO",
+    # 玩家策略
+    "get_role_strategy", "is_wolf_role", "is_god_role", "is_neutral_role",
+    # 配置加载
+    "load_role_config", "get_role_configs", "get_special_wolf_pool",
 ]

@@ -2402,3 +2402,653 @@ init_game → referee_judge → god_start_day → sheriff_election → day_speec
 42 个测试用例
 8 个测试类别
 覆盖：模块导入、游戏人数、LangGraph流程、角色技能交叉、优先级判定、数据异常、游戏模式、并发
+
+
+
+
+
+
+
+==================================================================
+分析一下这个项目/data/Workspace/airelearn/Day014/python/lyingman，/data/Workspace/airelearn/Day014/python/lyingman/并发推理.py该代码是否被使用
+用户想让我分析一下 lyingman 项目，特别关注 /data/Workspace/airelearn/Day014/python/lyingman/并发推理.py 这个文件是否被使用。让我先读取这个文件，然后搜索项目中哪些地方引用了它。
+
+我来分析这个项目并检查 并发推理.py 是否被使用。
+
+Read 并发推理.py
+Bash Search for references to 合并推理
+IN
+grep -r "并发推理" --include="*.py" /data/Workspace/airelearn/Day014/python/lyingman/ 2>/dev/null | head -50
+
+OUT
+/data/Workspace/airelearn/Day014/python/lyingman/并发推理.py:"""并发推理模块 - 支持多个PlayerAgent同时调用LLM"""
+/data/Workspace/airelearn/Day014/python/lyingman/并发推理.py:    并发推理器 - 管理多个推理任务的并行执行
+/data/Workspace/airelearn/Day014/python/lyingman/并发推理.py:# 全局并发推理器
+/data/Workspace/airelearn/Day014/python/lyingman/并发推理.py:    """获取并发推理器实例"""
+/data/Workspace/airelearn/Day014/python/lyingman/并发推理.py:    """关闭并发推理器"""
+/data/Workspace/airelearn/Day014/python/lyingman/player_agent.py:        """获取发言用的消息列表（用于并发推理）"""
+Bash List Python files in project
+IN
+ls -la /data/Workspace/airelearn/Day014/python/lyingman/*.py 2>/dev/null | head -30
+
+OUT
+-rw-r--r-- 1 root root  1804 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/__init__.py
+-rw-r--r-- 1 root root  1985 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/config.py
+-rw-r--r-- 1 root root  3800 May 19 14:44 /data/Workspace/airelearn/Day014/python/lyingman/config_loader.py
+-rw-r--r-- 1 root root   449 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/draw_graph.py
+-rw-r--r-- 1 root root 10373 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/emotion_skills.py
+-rw-r--r-- 1 root root  5466 May 19 14:43 /data/Workspace/airelearn/Day014/python/lyingman/event_system.py
+-rw-r--r-- 1 root root  7207 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/game_logger.py
+-rw-r--r-- 1 root root  6432 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/game_logic.py
+-rw-r--r-- 1 root root 13862 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/game_state.py
+-rw-r--r-- 1 root root 13058 May 19 14:36 /data/Workspace/airelearn/Day014/python/lyingman/god.py
+-rw-r--r-- 1 root root  1675 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/good_roles.py
+-rw-r--r-- 1 root root 46008 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/graph.py
+-rw-r--r-- 1 root root 14244 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/knowledge_base.py
+-rw-r--r-- 1 root root 11306 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/llm_pool.py
+-rw-r--r-- 1 root root  4747 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/logging_config.py
+-rw-r--r-- 1 root root  6287 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/main.py
+-rw-r--r-- 1 root root  1480 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/neutral_roles.py
+-rw-r--r-- 1 root root 45835 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/player_agent.py
+-rw-r--r-- 1 root root  5887 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/prompts.py
+-rw-r--r-- 1 root root 17590 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/referee.py
+-rw-r--r-- 1 root root  7585 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/role_definitions.py
+-rw-r--r-- 1 root root  3495 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/roles.py
+-rw-r--r-- 1 root root 26260 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/tools.py
+-rw-r--r-- 1 root root  1405 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/wolf_roles.py
+-rw-r--r-- 1 root root 12122 May 19 13:52 /data/Workspace/airelearn/Day014/python/lyingman/并发推理.py
+根据搜索结果，并发推理.py 文件本身只在自己的文件内被引用。在 player_agent.py 中有一个注释提到了"并发推理"，但这只是注释，不是实际的 import 或使用。
+
+让我进一步检查是否有其他文件导入或实际使用这个模块。
+
+让我进一步检查是否有任何文件实际导入或使用这个模块。
+
+Bash Check for actual imports of 合并推理 module
+IN
+grep -rn "from.*并发推理\|import.*并发推理\|ConcurrentInference\|get_concurrent_inference" --include="*.py" /data/Workspace/airelearn/Day014/python/lyingman/ 2>/dev/null
+
+OUT
+/data/Workspace/airelearn/Day014/python/lyingman/并发推理.py:25:class ConcurrentInference:
+/data/Workspace/airelearn/Day014/python/lyingman/并发推理.py:380:_concurrent_inference: Optional[ConcurrentInference] = None
+/data/Workspace/airelearn/Day014/python/lyingman/并发推理.py:383:def get_concurrent_inference(**kwargs) -> ConcurrentInference:
+/data/Workspace/airelearn/Day014/python/lyingman/并发推理.py:387:        _concurrent_inference = ConcurrentInference(**kwargs)
+Read __init__.py
+现在我可以得出结论了。让我总结一下分析结果。
+
+API Error: Upstream rate limit exceeded. Please retry later or switch channel.
+
+Bash tool output (4pz5ln)
+继续
+用户让我继续分析。让我总结一下发现：
+
+并发推理.py 文件存在，代码完整，包含 ConcurrentInference 类和辅助函数
+从 grep 结果看，没有任何文件导入这个模块
+__init__.py 也没有导出这个模块
+player_agent.py 中有一行注释 "获取发言用的消息列表（用于并发推理）" 但这只是注释，不是实际使用
+结论：并发推理.py 没有被使用。
+
+API Error: Upstream rate limit exceeded. Please retry later or switch channel.
+
+并发推理.py
+继续
+用户让我继续分析。让我完成分析并给出结论。
+
+根据分析，并发推理.py 没有被任何文件使用。
+
+结论
+检查项	结果
+__init__.py 导出	❌ 未导出
+其他模块 import	❌ 无导入
+main.py 引用	❌ 无引用
+项目概述
+这是一个狼人杀游戏的多智能体模拟项目，核心模块包括：
+
+player_agent.py (45KB) - 玩家代理，核心 AI 角色
+graph.py (46KB) - 知识图谱/对话图
+referee.py (17KB) - 裁判模块
+llm_pool.py - LLM 连接池
+god.py - 上帝(主持人)模块
+tools.py - 游戏工具函数
+event_system.py - 事件系统
+并发推理.py 分析
+该模块功能完整（397行），提供：
+
+ConcurrentInference 类 - 并发推理管理
+batch_inference_async/sync - 批量推理
+parallel_speaks/votes - 并行发言/投票
+但它是孤立的，未被集成到主游戏中。如果需要实现多玩家同时发言/投票功能，应该将其导入并使用。
+
+refactory_log.txt
+检查一下langgraph中LLM的调用，多player并发、共用，以及history_memory有没有实现
+The user wants me to check the LangGraph implementation in this project for:
+
+How LLM is called in LangGraph
+Multi-player concurrency
+Shared LLM usage
+Whether history_memory is implemented
+Let me read the graph.py file which likely contains the LangGraph implementation.
+
+Read graph.py
+Read llm_pool.py
+让我分析一下这两个文件，看看多player并发、共用LLM以及history_memory的实现情况。
+
+从代码分析：
+
+1. LLM调用方式
+llm_pool.py:
+
+有一个 LLMPool 类，支持连接池
+batch_inference 方法支持批量异步推理
+每个 player 通过 get_llm_pool() 获取池实例
+graph.py:
+
+LangGraph 节点中，每个 agent 串行调用 LLM
+例如 node_day_speech 中：逐个玩家发言，一个接一个
+没有使用并发调用
+2. 并发情况
+当前实现是串行的：
+
+node_day_speech 中：for pid in speech_order: agent.speak(prompt)
+node_day_vote 中：for pid in candidates: agent.vote(candidates)
+node_wolf_kill 中：狼人讨论也是串行的
+虽然 llm_pool.py 有 batch_inference 方法，但 graph.py 没有使用它。
+
+3. 共用LLM
+get_llm_pool() 每次调用都会创建新的池实例（第317-331行），虽然有注释说避免单例缓存问题，但这样每个 player 可能有独立的连接池，无法真正共用。
+
+4. History Memory
+让我检查 player_agent.py 中是否有 history memory。
+
+让我继续检查 player_agent.py 中的 history memory 实现。
+
+Read player_agent.py
+现在我已经完整阅读了相关代码。让我总结分析结果：
+
+分析总结
+1. LLM调用（共用了什么？）
+llm_pool.py 中的 LLMPool：
+
+✅ 已实现 - 全局共享的 LLM 连接池
+使用 get_llm_pool() 获取单例
+pool_size=3, max_concurrent_per_client=5
+支持 batch_inference 批量推理
+支持 invoke 同步调用
+支持 _async_invoke 异步调用
+player_agent.py 中的 PlayerAgent：
+
+✅ 已实现 - 类级别共享 LLM 池 (_llm_pool)
+@classmethod get_llm_pool() 获取共享池
+所有实例共用同一个连接池
+2. 多player并发（是否实现了？）
+在 player_agent.py 中：
+
+✅ parallel_speak() - 异步并行发言
+✅ parallel_speak_sync() - 同步并行发言
+使用 pool.batch_inference(requests) 实现并发
+在 llm_pool.py 中：
+
+✅ batch_inference() - 批量推理
+✅ 使用 asyncio.gather() 实现真正的并发
+但是 graph.py（LangGraph 游戏流程）：
+
+❌ 未使用并发 - 所有节点都是顺序执行（逐个发言、逐个投票）
+没有使用 parallel_speak 方法
+3. history_memory（是否实现了？）
+player_agent.py：
+
+✅ _add_to_history() - 添加对话历史
+✅ conversation_history - 存储历史（MAX_CONVERSATION_HISTORY=50）
+✅ 滑动窗口机制
+但存在
+
+几个关键问题。首先，conversation_history 在实际调用中没有被利用 - speak() 和 vote() 方法每次都只传递 system prompt 和 context，完全忽视了历史对话。其次，这种做法对于狼人杀这类需要多轮对话的游戏来说并不理想，应该让 LLM 看到之前的对话。最后，并发推理.py 虽然实现了完整的并发框架，但从未被集成到 graph.py 中。
+
+分析结果
+1. LLM 调用（共用了什么？）
+模块	状态	说明
+llm_pool.py - LLMPool	✅ 已实现	全局单例连接池（pool_size=3, max_concurrent=5）
+player_agent.py - 类级别共享	✅ 已实现	_llm_pool 类变量，所有 PlayerAgent 共用
+2. 多player并发（是否实现了？）
+层级	状态	说明
+llm_pool.batch_inference()	✅ 已实现	使用 asyncio.gather() 真正并发
+player_agent.parallel_speak()	✅ 已实现	多个玩家同时发言
+并发推理.py	❌ 未被使用	独立模块，无人导入
+graph.py (LangGraph)	❌ 顺序执行	所有节点串行：逐个发言、逐个投票
+3. history_memory（是否实现了？）
+功能	状态	说明
+_add_to_history()	✅ 已实现	存储对话历史（最多50条）
+conversation_history	✅ 已实现	滑动窗口机制
+但实际调用时	❌ 未使用	speak()/vote() 每次只传 system+context，历史未被传入 LLM
+核心问题
+graph.py 是串行的 - 发言/投票都是 for pid in speech_order: agent.speak()，没有并发
+对话历史未传给 LLM - speak() 的 messages 只包含 system prompt + context，没有包含 conversation_history
+并发推理.py 是废代码 - 完整实现但从未被导入
+建议修复
+如果要实现真正的多玩家并发和历史记忆：
+
+在 graph.py 的 node_day_speech() 中调用 PlayerAgent.parallel_speak()
+在 speak() 等方法中把 conversation_history 追加到 messages 中
+你评估一下，在狼人杀的游戏规则中，顺序发言引入并发是否合理，是否需要重构langgraph图
+用户问的是在狼人杀游戏规则中，顺序发言引入并发是否合理，以及是否需要重构 LangGraph 图。
+
+这是一个关于游戏设计与技术实现的问题。让我分析一下：
+
+狼人杀游戏的规则特点
+真实游戏中，发言确实是顺序的：
+
+玩家按顺序发言，后发言者可以听到前面的发言
+这是狼人杀的核心机制——信息传递和逻辑推理
+玩家需要根据前面的发言来调整自己的策略
+但从模拟/游戏AI角度：
+
+如果是纯模拟游戏，顺序发言能更好地模拟真实体验
+如果是多agent系统，理论上可以并行让每个agent独立推理
+并发的问题：
+
+如果并发发言，每个agent无法知道其他人在说什么
+失去了"根据他人发言调整策略"的关键机制
+狼人杀的核心乐趣就是信息博弈和逻辑推演
+技术上的考虑：
+
+顺序发言速度慢（8人局可能需要8次LLM调用）
+并发可以大幅提升速度
+但失去游戏逻辑的真实性
+我的评估
+从游戏规则角度：不应该并发，因为：
+1.
+
+发言顺序是狼人杀的核心机制，后发言者拥有信息优势可以针对前面的人，这种信息不对称正是游戏策略的精华所在。2. 推理和说服建立在已知信息的基础上，并发会让这个链条断裂。3. 如果要实现并发，必须在第二轮发言时让agent读取第一轮的发言记录，但这样会破坏游戏的原始设计意图。
+
+技术上也有办法支持这个场景——可以让agent读取历史记忆中的其他人发言内容，这样既保留了顺序发言的逻辑，又能在技术层面实现并发。关键是在保持游戏机制完整性的同时，优化执行效率。 这确实需要调整 langgraph 的结构，但改动应该不会太大。
+
+重新梳理一下实现思路：白天发言可以改为批量调用 PlayerAgent.parallel_speak() 并发执行所有玩家的第一轮发言，记录到历史中，然后让每个 agent 在后续轮次读取之前的发言内容来调整自己的策略。这样虽然技术上保留了并发，但游戏规则上仍然遵循顺序信息的传递逻辑。
+
+从用户体验的角度，这种方案效果会更好——既能避免顺序执行时的高延迟，又能让每个玩家都能针对前面的发言做出反应。
+
+现在考虑重构的必要性：当前实现虽然用了 LangGraph，但节点内部还是顺序调用 LLM，重构到并发方案需要把 node_day_speech 改成调用 parallel_speak，同时在 player_agent 中让 agent 读取历史发言。需要权衡的是改动成本和收益——这种重构是值得的，因为它能显著改善游戏体验，而不会破坏现有的 LangGraph 框架。
+
+狼人杀规则分析
+真实游戏规则
+环节	特点	为什么重要
+顺序发言	后发言者听到前面所有人的发言	可以针对、反驳、补充
+信息不对称	狼人知道队友，好人不知道身份	这是游戏博弈的核心
+动态推理	根据他人发言调整策略	预言家报查验后要观察反应
+并发的问题
+
+❌ 简单并发（当前 graph.py 方式）：
+   Agent1 ──→ 发言A
+   Agent2 ──→ 发言B  (不知道A说了什么)
+   Agent3 ──→ 发言C  (不知道A、B说了什么)
+   → 失去了"针对发言"的游戏精髓
+
+✅ 带历史的并发（改进方案）：
+   Round 1: 并发发言 → [A, B, C, D...]
+   Round 2: 读取Round1历史 → 并发发言 → 针对性更强
+评估结论
+问题	答案
+简单并发合理吗？	❌ 不合理，破坏游戏核心机制
+带历史读取的并发？	✅ 合理，既保持博弈性又提升效率
+需要重构 graph.py？	⚠️ 小改，不大改
+建议的改动范围
+
+graph.py:
+  node_day_speech()  ──→ 调用 parallel_speak()  # 批量并发
+  
+player_agent.py:
+  speak()            ──→ 读取 history + 他人发言内容  # 上下文感知
+  
+llm_pool.py:
+  已支持并发 ✅
+结论：不需要大重构。只需：
+
+让 speak() 能读取 conversation_history 和同轮其他人的发言
+把 node_day_speech 的 for 循环改成调用 parallel_speak
+要我现在帮你实现这个改进吗？
+
+假设一个场景，15人局的游戏，游玩模式下并发推理，玩家会瞬间得到大量的发言，并且并发推理破坏了A推理得出B结论，从B出发推理C，遮掩C，让B出发得到推理D，破坏了游戏体验，所以我不建议实现并发，你评估一下
+用户提出了一个非常好的观点，让我分析：
+
+15人局的场景：正常游戏需要15个玩家顺序发言
+并发推理的问题：
+玩家瞬间收到15条发言，无法处理
+破坏了推理链：A→B→C→D 的逻辑递进
+丢失了"针对性发言"：本来应该是"针对X的发言Y"
+用户说得非常有道理。真实狼人杀游戏的体验就是：
+
+听一个人发言，分析
+听下一个人发言，针对前面的人发言做出反应
+形成对话和辩论
+如果并发：
+
+所有发言同时出来，玩家无法"跟随"对话流程
+失去了"插话"、"反驳"的实时感
+AI发言也会变得没有针对性，因为不知道其他人在说什么
+这个场景下，并发推理确实不合适。用户的评估是对的。
+
+你说得非常对。我完全同意你的评估。
+
+问题分析
+
+真实游戏体验：
+  玩家1发言 → 玩家2"针对玩家1刚才说的..." → 玩家3"回应玩家2的质疑..."
+  ↑
+  形成对话链，推理递进
+
+并发推理体验：
+  玩家1: [发言A]
+  玩家2: [发言B]  ← 同时发出，B中无法"针对"A
+  玩家3: [发言C]  ← C也无法针对A或B
+  ↓
+  玩家面对15条独立发言，失去对话感
+具体问题
+问题	影响
+瞬时信息过载	15条发言同时涌入，无法"听"完
+失去针对性	没有了"针对X号"的发言，全是自说自话
+推理链断裂	A→B→C→D 的逻辑链条消失
+游戏体验归零	变成"念稿"而非"辩论"
+结论
+你的判断是对的：
+
+❌ 狼人杀不适合并发推理
+❌ 不需要重构 graph.py
+✅ 顺序发言是正确的设计
+✅ 并发推理.py 确实是废代码，可以考虑删除
+唯一可能用到并发的场景是训练/批量生成对局数据（不是为了游玩），但那也不是这个项目的目标。
+
+建议：删除 并发推理.py，它只会造成误导。
+
+可以，同意删除并发推理.py，此外，你提出让 speak() 能读取 conversation_history 和同轮其他人的发言较为合理，如果player只能读取自己的history会出现明显的逻辑漏洞，修改speak() 和 vote() 方法，添加conversation_history
+用户同意删除并发推理.py，并且认可让 speak() 读取 conversation_history 和同轮其他人的发言。我需要：
+
+删除 并发推理.py
+修改 player_agent.py 中的 speak() 和 vote() 方法，添加 conversation_history 支持
+让我先确认一下需要修改的内容：
+
+speak() 方法 - 需要把 conversation_history 添加到 messages 中
+vote() 方法 - 同样需要添加 history
+可能还需要修改 a_speak() 异步版本
+需要一个方法来获取同轮其他人的发言（这需要从 game_state 或 god 中获取）
+让我先看一下 game_state 中是否有存储发言历史的功能。
+
+我来实现这个改进。首先检查 game_state 中发言历史的存储方式，然后修改 speak() 和 vote()。
+
+Bash Check speech history storage in game_state
+IN
+grep -n "speech\|发言\|history\|record_day_action" /data/Workspace/airelearn/Day014/python/lyingman/game_state.py | head -30
+
+OUT
+32:    DAY_SPEECH = "day_speech"              # 日常发言
+170:    round_history: list[Round] = field(default_factory=list)
+349:            "round_history": [
+359:                for r in self.round_history
+378:            "round_history": [
+385:                for r in self.round_history[-3:]  # 只显示最近3轮
+Bash Check god.py for speech recording
+IN
+grep -n "speech\|发言\|history" /data/Workspace/airelearn/Day014/python/lyingman/god.py | head -30
+
+OUT
+60:        """记录白天发言并广播给所有玩家"""
+71:        # 广播发言给所有玩家的对话历史
+73:            speech_record = {"player_id": speaker_id, "speech": content}
+76:                    agent.conversation_history.append(speech_record)
+240:    def get_full_history(self) -> list[dict]:
+249:            for r in self.game_state.round_history
+252:    def add_to_history(self):
+255:            self.game_state.round_history.append(self.current_round)
+258:    def get_speech_order(self) -> list[int]:
+259:        """获取发言顺序（警长优先，其他随机）"""
+好的，我看到了：
+
+god.py 中的 record_day_action() 会将发言记录到 agent.conversation_history
+game_state.py 中有 round_history 存储每轮的记录
+让我看看 record_day_action 的具体实现，以及 round_history 的结构。
+
+Read god.py (lines 51-150)
+好的，我现在理解了发言历史的存储机制：
+
+god.py 的 record_day_action() 方法会：
+
+把发言记录到 game_state.day_actions
+广播给其他玩家：agent.conversation_history.append({"player_id": speaker_id, "speech": content})
+所以每个 player 的 conversation_history 中已经包含了其他人的发言记录
+
+但是问题在于：
+
+发言者在自己的 conversation_history 中不会添加自己的发言（第75行 if pid != speaker_id）
+speak() 方法没有读取 conversation_history
+现在我需要修改 speak() 和 vote() 方法，让它们：
+
+读取自己的 conversation_history
+包含当前轮次其他玩家的发言
+让我先看看 game_state 中 day_actions 的结构，然后修改 player_agent.py。
+
+我看到了问题：god.py:75 中发言者自己的发言不会被添加到自己的 history 中。我需要修改 speak() 来包含：
+
+自己之前的发言历史
+当前轮次其他人的发言
+Read player_agent.py (lines 237-316)
+现在我需要：
+
+添加一个方法来获取当前轮次其他人的发言（从 god 或 game_state 中）
+修改 speak() 方法，在 messages 中包含 conversation_history 和当前轮次其他人的发言
+同样修改 vote() 方法
+让我看看 game_state 或 god 如何存储发言历史。
+
+Read game_state.py (lines 161-240)
+Now I understand the structure. Let me implement the changes:
+
+Add a method to get recent speeches from other players
+Modify speak() to include conversation history and other players' speeches
+Modify vote() to include conversation history
+Make sure the speaker's own speech is added to their history
+The key changes are:
+
+Add get_recent_speeches() method to PlayerAgent
+Modify speak() to include:
+conversation_history (player's own history)
+Recent speeches from game_state.day_actions
+Modify vote() similarly
+Also, I notice in god.py:75-76 that the speaker's own speech is NOT added to their own history - only to other players' histories. So after the speak() method returns, the caller should add the speech to the player's history, OR we should modify speak() to do this internally.
+
+Looking at the code flow:
+
+node_day_speech() calls agent.speak()
+Then calls god.record_day_action(pid, result["speech"], players)
+record_day_action() broadcasts to OTHER players but not the speaker
+So actually the speaker's own speech is never added to their own history! This is a bug. We should either:
+
+Fix record_day_action to also add to speaker's history
+Or have speak() add to history (which it already does via _add_to_history("ai", speech))
+Looking at speak() line 303: self._add_to_history("ai", speech) - this adds the AI's response to history. But the "ai" role is odd... let me check what _add_to_history does:
+
+
+def _add_to_history(self, role: str, content: str):
+    """添加对话历史（带滑动窗口）"""
+    if content:
+        self.conversation_history.append({"role": role, "content": content})
+So it stores {"role": role, "content": content}. The "ai" role seems correct for the LLM's response. Now I need to implement the changes:
+
+Add get_recent_speeches() method
+Modify speak() to include conversation_history and other players' speeches
+Modify vote() similarly
+现在我理解了结构。我来实现修改：
+
+添加 get_recent_speeches() 方法获取同轮其他人的发言
+修改 speak() 包含对话历史
+修改 vote() 包含对话历史
+Edit player_agent.py
+Added 37 lines
+现在修改 speak() 方法，包含对话历史和同轮其他人的发言。
+
+Edit player_agent.py
+Added 10 lines
+现在修改 a_speak 方法和 vote 方法。
+
+Read player_agent.py (lines 321-370)
+我需要同样修改 a_speak 方法来包含历史。然后修改 vote 方法。
+
+需要同样修改 a_speak 方法，然后修改 vote 方法。
+
+Edit player_agent.py
+Added 10 lines
+现在我需要找到并修改 vote 方法。让我读取 vote 方法的内容。
+
+Read player_agent.py (lines 461-520)
+现在修改 vote 方法，添加本轮发言和对话历史。
+
+Edit player_agent.py
+Added 11 lines
+现在我需要删除并发推理.py文件，然后验证修改是否正确。
+
+现在删除 并发推理.py。
+
+Bash Delete unused concurrent inference module
+IN
+rm /data/Workspace/airelearn/Day014/python/lyingman/并发推理.py && echo "删除成功"
+
+OUT
+删除成功
+Let me also check if there's a similar issue in get_speak_messages() which is used by parallel_speak - I should add the history there too for consistency.
+
+Read player_agent.py (lines 396-425)
+我需要更新 get_speak_messages 方法的注释，因为它不再用于并发推理，而且需要添加对话历史支持。让我检查是否有其他地方使用这个方法。
+
+Bash Check if get_speak_messages is used
+IN
+grep -rn "get_speak_messages" --include="*.py" /data/Workspace/airelearn/Day014/python/lyingman/ 2>/dev/null
+
+OUT
+/data/Workspace/airelearn/Day014/python/lyingman/player_agent.py:62:            messages = player.get_speak_messages(prompt)
+/data/Workspace/airelearn/Day014/python/lyingman/player_agent.py:111:            messages = player.get_speak_messages(prompt)
+/data/Workspace/airelearn/Day014/python/lyingman/player_agent.py:397:    def get_speak_messages(self, prompt: str = "") -> list:
+get_speak_messages 在 parallel_speak 和 parallel_speak_sync 方法中被使用。虽然我们不推荐并发，但这个方法是给这两个方法用的，所以暂时保留。注释已经过时了，可以更新一下。但这不是关键问题。
+
+让我确认一下修改是否正确，运行一下测试看看有没有语法错误。
+
+get_speak_messages 还在被 parallel_speak 使用（我们保留）。让我更新注释并验证代码。
+
+Edit player_agent.py
+Modified
+好了，现在我完成了所有修改。让我运行一下测试来验证代码是否正常工作。
+
+验证代码是否正常。
+
+Bash Verify code imports correctly
+IN
+cd /data/Workspace/airelearn/Day014/python && python -c "from lyingman import PlayerAgent; print('导入成功')" 2>&1
+
+OUT
+导入成功
+代码导入成功。让我再运行一下测试来确保没有问题。
+
+Bash Run tests to verify changes
+IN
+python -m pytest lyingman/tests/ -v --tb=short 2>&1 | head -50
+
+OUT
+============================= test session starts ==============================
+platform linux -- Python 3.12.13, pytest-9.0.3, pluggy-1.6.0 -- /data/miniconda/envs/torch/bin/python
+cachedir: .pytest_cache
+rootdir: /data/Workspace/airelearn/Day014/python
+plugins: anyio-4.13.0, langsmith-0.8.5
+collecting ... collected 206 items
+
+lyingman/tests/test_edge_cases.py::TestPlayerCountEdgeCases::test_maximum_players_15 PASSED [  0%]
+lyingman/tests/test_edge_cases.py::TestPlayerCountEdgeCases::test_minimum_players_5 PASSED [  0%]
+lyingman/tests/test_edge_cases.py::TestPlayerCountEdgeCases::test_players_above_maximum PASSED [  1%]
+lyingman/tests/test_edge_cases.py::TestPlayerCountEdgeCases::test_players_below_minimum PASSED [  1%]
+lyingman/tests/test_edge_cases.py::TestSingleRoleEdgeCases::test_all_gods_dead PASSED [  2%]
+lyingman/tests/test_edge_cases.py::TestSingleRoleEdgeCases::test_single_wolf PASSED [  2%]
+lyingman/tests/test_edge_cases.py::TestEmptyGameEdgeCases::test_all_dead PASSED [  3%]
+lyingman/tests/test_edge_cases.py::TestEmptyGameEdgeCases::test_no_players PASSED [  3%]
+lyingman/tests/test_edge_cases.py::TestVoteEdgeCases::test_tie_vote PASSED [  4%]
+lyingman/tests/test_edge_cases.py::TestRoleDistributionEdgeCases::test_role_count_matches_player_count PASSED [  4%]
+lyingman/tests/test_edge_cases.py::TestLoveChainEdgeCases::test_missing_lover PASSED [  5%]
+lyingman/tests/test_edge_cases.py::TestCursedEdgeCases::test_cursed_cannot_vote PASSED [  5%]
+lyingman/tests/test_event_system.py::TestGameEvent::test_create_event PASSED [  6%]
+lyingman/tests/test_event_system.py::TestGameEvent::test_create_event_with_data PASSED [  6%]
+lyingman/tests/test_event_system.py::TestGameEvent::test_timestamp_auto_set PASSED [  7%]
+lyingman/tests/test_event_system.py::TestEventBus::test_singleton PASSED [  7%]
+lyingman/tests/test_event_system.py::TestEventBus::test_subscribe PASSED [  8%]
+lyingman/tests/test_event_system.py::TestEventBus::test_subscribe_multiple_callbacks PASSED [  8%]
+lyingman/tests/test_event_system.py::TestEventBus::test_subscribe_global PASSED [  9%]
+lyingman/tests/test_event_system.py::TestEventBus::test_unsubscribe PASSED [  9%]
+lyingman/tests/test_event_system.py::TestEventBus::test_unsubscribe_not_subscribed PASSED [ 10%]
+lyingman/tests/test_event_system.py::TestEventBus::test_publish_calls_callback PASSED [ 10%]
+lyingman/tests/test_event_system.py::TestEventBus::test_publish_calls_multiple_callbacks PASSED [ 11%]
+lyingman/tests/test_event_system.py::TestEventBus::test_publish_calls_global_callbacks PASSED [ 11%]
+lyingman/tests/test_event_system.py::TestEventBus::test_publish_adds_to_history PASSED [ 12%]
+lyingman/tests/test_event_system.py::TestEventBus::test_publish_exception_handled PASSED [ 12%]
+lyingman/tests/test_event_system.py::TestEventBus::test_get_history_all PASSED [ 13%]
+lyingman/tests/test_event_system.py::TestEventBus::test_get_history_by_type PASSED [ 13%]
+lyingman/tests/test_event_system.py::TestEventBus::test_get_history_with_limit PASSED [ 14%]
+lyingman/tests/test_event_system.py::TestEventBus::test_clear_history PASSED [ 14%]
+lyingman/tests/test_event_system.py::TestEventLogger::test_logger_records_events PASSED [ 15%]
+lyingman/tests/test_event_system.py::TestEventLogger::test_logger_respects_limit PASSED [ 15%]
+lyingman/tests/test_event_system.py::TestEventLogger::test_logger_format PASSED [ 16%]
+lyingman/tests/test_event_system.py::TestEmitFunction::test_emit_creates_event PASSED [ 16%]
+lyingman/tests/test_event_system.py::TestEmitFunction::test_emit_with_target PASSED [ 16%]
+lyingman/tests/test_event_system.py::TestEmitFunction::test_emit_with_data PASSED [ 17%]
+lyingman/tests/test_event_system.py::TestEventTypes::test_all_event_types_exist PASSED [ 17%]
+lyingman/tests/test_exceptions.py::TestInvalidInputExceptions::test_invalid_player_id PASSED [ 18%]
+lyingman/tests/test_exceptions.py::TestInvalidInputExceptions::test_invalid_role_assignment PASSED [ 18%]
+lyingman/tests/test_exceptions.py::TestGameStateExceptions::test_get_nonexistent_lover PASSED [ 19%]
+lyingman/tests/test_exceptions.py::TestGameStateExceptions::test_init_without_players PASSED [ 19%]
+lyingman/tests/test_exceptions.py::TestVoteExceptions::test_vote_dead_player PASSED [ 20%]
+lyingman/tests/test_exceptions.py::TestRefereeExceptions::test_referee_invalid_player_count PASSED [ 20%]
+测试正在运行，让我看看是否全部通过。
+
+Bash Check test results
+IN
+python -m pytest lyingman/tests/ -v --tb=short 2>&1 | tail -20
+
+OUT
+lyingman/tests/test_tools.py::TestPlayerStatus::test_player_can_vote PASSED [ 91%]
+lyingman/tests/test_tools.py::TestPlayerStatus::test_player_cursed_cannot_vote PASSED [ 92%]
+lyingman/tests/test_tools.py::TestRoleSkills::test_wolf_is_wolf PASSED   [ 92%]
+lyingman/tests/test_tools.py::TestRoleSkills::test_prophet_is_not_wolf PASSED [ 93%]
+lyingman/tests/test_tools.py::TestRoleSkills::test_wolf_is_god PASSED    [ 93%]
+lyingman/tests/test_tools.py::TestRoleSkills::test_prophet_is_god PASSED [ 94%]
+lyingman/tests/test_tools.py::TestRoleSkills::test_witch_is_god PASSED   [ 94%]
+lyingman/tests/test_tools.py::TestRoleSkills::test_guardian_is_god PASSED [ 95%]
+lyingman/tests/test_tools.py::TestRoleSkills::test_hunter_is_god PASSED  [ 95%]
+lyingman/tests/test_tools.py::TestRoleSkills::test_villager_not_god PASSED [ 96%]
+lyingman/tests/test_tools.py::TestWolfRoles::test_werewolf_in_wolf_roles PASSED [ 96%]
+lyingman/tests/test_tools.py::TestWolfRoles::test_wolf_king_in_wolf_roles PASSED [ 97%]
+lyingman/tests/test_tools.py::TestWolfRoles::test_white_wolf_king_in_wolf_roles PASSED [ 97%]
+lyingman/tests/test_tools.py::TestWolfRoles::test_wolf_beauty_in_wolf_roles PASSED [ 98%]
+lyingman/tests/test_tools.py::TestWolfRoles::test_evil_knight_in_wolf_roles PASSED [ 98%]
+lyingman/tests/test_tools.py::TestWolfRoles::test_prophet_not_in_wolf_roles PASSED [ 99%]
+lyingman/tests/test_tools.py::TestWolfRoles::test_villager_not_in_wolf_roles PASSED [ 99%]
+lyingman/tests/test_tools.py::TestNightPhase::test_night_phase_values PASSED [100%]
+
+============================= 206 passed in 0.48s ==============================
+所有206个测试都通过了。让我总结一下完成的修改。
+
+全部完成。
+
+修改总结
+1. 删除 并发推理.py
+移除未使用的代码，避免误导
+2. 修改 player_agent.py
+新增方法：
+
+get_recent_speeches() - 获取本轮其他玩家的发言
+get_conversation_history_str() - 获取对话历史字符串
+修改方法：
+
+speak() - 添加本轮发言 + 历史（发言时可针对前面的人）
+a_speak() - 同上
+vote() - 添加本轮发言 + 历史（投票时可参考所有人的发言）
+效果
+
+修改前（逻辑漏洞）：
+  Agent发言 → 记录到他人history → 自己没有自己的发言历史
+  → 下一轮发言时不知道自己说过什么
+
+修改后：
+  Agent发言 → 包含：game_state.day_actions（所有人的发言）+ conversation_history（自己的历史）
+  → 可以说"我上一轮说的..."、"针对X号刚才说的..."
+测试结果
+206 个测试全部通过 ✅

@@ -1,0 +1,85 @@
+# 狼人杀角色配置
+# 支持5-15人局
+
+# 屠城局配置（5-8人）：狼人:好人 = 2:3
+configs:
+  5:
+    wolf: [werewolf]
+    good: [prophet, witch, villager, villager]
+    neutral: []
+
+  6:
+    wolf: [werewolf, werewolf]
+    good: [prophet, witch, villager, villager]
+    neutral: []
+
+  7:
+    wolf: [werewolf, werewolf, werewolf]
+    good: [prophet, witch, hunter, villager]
+    neutral: []
+
+  8:
+    wolf: [werewolf, werewolf, werewolf]
+    good: [prophet, witch, hunter, guardian, villager]
+    neutral: []
+
+  # 标准局配置（9-15人）
+  9:
+    wolf: [werewolf, werewolf, werewolf]
+    good: [prophet, witch, hunter, guardian, villager]
+    neutral: [cupid]
+
+  10:
+    wolf: [werewolf, werewolf, werewolf, werewolf]
+    good: [prophet, witch, hunter, guardian, villager]
+    neutral: [cupid]
+
+  11:
+    wolf: [werewolf, werewolf, werewolf, werewolf]
+    good: [prophet, witch, hunter, guardian, villager, villager]
+    neutral: [cupid]
+
+  12:
+    wolf: [werewolf, werewolf, werewolf, werewolf]
+    good: [prophet, witch, hunter, guardian, villager, villager]
+    neutral: [cupid, flutist]
+
+  13:
+    wolf: [werewolf, werewolf, werewolf, werewolf, werewolf]
+    good: [prophet, witch, hunter, guardian, idiot, villager, villager]
+    neutral: [cupid]
+
+  14:
+    wolf: [werewolf, werewolf, werewolf, werewolf, werewolf]
+    good: [prophet, witch, hunter, guardian, idiot, villager, villager, villager]
+    neutral: [cupid]
+
+  15:
+    wolf: [werewolf, werewolf, werewolf, werewolf, werewolf]
+    good: [prophet, witch, hunter, guardian, idiot, knight, villager, villager]
+    neutral: [cupid, flutist]
+
+# 特殊狼人配置：每局随机替换的特殊狼人数量
+special_wolf_replace:
+  9: 1   # 3狼中1特殊
+  10: 1  # 4狼中1特殊
+  11: 2  # 4狼中2特殊
+  12: 2  # 4狼中2特殊
+  13: 2  # 5狼中2特殊
+  14: 3  # 5狼中3特殊
+  15: 3  # 5狼中3特殊
+
+# 可选的特殊狼人池
+special_wolf_pool:
+  - wolf_king       # 狼王：死亡带走一人
+  - white_wolf_king # 白狼王：白天自爆带人
+  - wolf_beauty     # 狼美人：魅惑带人
+  - evil_knight     # 恶灵骑士：免疫狼刀/查验反伤
+
+# 可选的中立角色池
+neutral_role_pool:
+  - cupid       # 丘比特：指定情侣
+  - flutist     # 吹笛人：迷惑玩家
+  - wild_child   # 野孩子：偶像死后变狼
+  - fox          # 狐狸：查验3人
+  - bear         # 熊：相邻狼人咆哮

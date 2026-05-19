@@ -3,7 +3,7 @@ import json
 import time
 import re
 import asyncio
-from typing import Optional, Callable
+from typing import Optional, Callable, Any
 
 from .game_state import GameState, Player
 from .roles import RoleType
@@ -11,6 +11,7 @@ from .tools import get_available_tools
 from .emotion_skills import get_player_emotion_system, create_emotion_system
 from .config import get_llm_config, LLMProvider
 from .llm_pool import get_llm_pool, LLMResponse, LLMRequest, LLMPool
+from .player_strategies import get_role_strategy, is_wolf_role
 
 
 # LLM调用配置
@@ -171,82 +172,8 @@ class PlayerAgent:
         return []
 
     def _get_role_strategy(self, role: str) -> str:
-        """获取角色专属策略提示"""
-        strategies = {
-            "预言家": """【预言家专属策略】
-由于你的技能是报查验，所以身份可以公开。当你有查验结果时可以说"我昨晚查了XX，他是好人/狼人"。
-策略：尽早跳明报查验，安排好警徽流，发言要有底气。""",
-
-            "女巫": """【女巫专属策略】
-你的身份是秘密的！绝对不要主动跳明说"我是女巫"。
-策略：第一晚通常救人但也可以考虑自刀骗药，银水可能是狼人自刀，后期毒药追轮次。""",
-
-            "猎人": """【猎人专属策略】
-你的身份是秘密的！不要主动说"我是猎人"。
-策略：保持强势发言给狼人压力，死亡时要仔细分析选择开枪目标。""",
-
-            "守卫": """【守卫专属策略】
-你的身份是秘密的！不要主动说"我是守卫"。
-策略：第一晚通常守预言家，通过发言抿狼坑判断刀人方向。""",
-
-            "白痴": """【白痴专属策略】
-你的身份是秘密的！被投票出局可以翻牌免死。
-策略：保持低调不要引起注意，如果被抗推再翻牌。""",
-
-            "骑士": """【骑士专属策略】
-你的身份是秘密的！不要主动说"我是骑士"。
-策略：仔细观察发言找出铁狼，质疑要有把握再行动。""",
-
-            "平民": """【平民专属策略】
-你没有任何技能，通过分析发言来判断狼人。
-策略：认真分析发言抿狼坑，不要乱跳身份。""",
-
-            "狼人": """【狼人专属策略 - 必须遵守】
-你必须隐藏自己是狼人的身份！绝对不能说"我是狼"、"我是一匹狼"等话！
-策略选择：
-1. 悍跳：跳神职（预言家/女巫/猎人）对抗真神职获取信任
-2. 潜水：低调发言像好人，减少被注意
-3. 倒钩：假装站边真预言家，混淆好人判断
-发言要点：像好人一样分析场上局势，绝对不能暴露自己是狼。""",
-
-            "狼王": """【狼王专属策略 - 必须遵守】
-你必须隐藏自己是狼人的身份！死亡时可以开枪带走一人（但被投票出局无法发动）。
-策略：可以悍跳或潜水，死亡时谨慎选择开枪目标。""",
-
-            "白狼王": """【白狼王专属策略 - 必须遵守】
-你必须隐藏自己是狼人的身份！白天可以自爆带走一人。
-策略：关键时刻可以自爆带神职，自爆时机要把握好。""",
-
-            "狼美人": """【狼美人专属策略 - 必须遵守】
-你必须隐藏自己是狼人的身份！每晚魅惑一名玩家，死亡时带走魅惑目标。
-策略：可以悍跳或潜水，利用魅惑做身份。""",
-
-            "恶灵骑士": """【恶灵骑士专属策略 - 必须遵守】
-你必须隐藏自己是狼人的身份！预言家查验你会显示为好人。
-策略：利用"查验显示好人"的特性强势发言博取信任。""",
-
-            "丘比特": """【丘比特专属策略】
-你的身份是秘密的。
-策略：第一晚连线情侣，争取情侣存活到最后获胜。""",
-
-            "野孩子": """【野孩子专属策略】
-你的身份是秘密的，偶像死亡后你会变成狼人。
-策略：第一晚选择重要玩家作为偶像，观察偶像阵营。""",
-
-            "吹笛人": """【吹笛人专属策略】
-你的身份是秘密的。
-策略：迷惑所有存活玩家即可获胜，从关键玩家开始迷惑。""",
-
-            "狐狸": """【狐狸专属策略】
-你的身份是秘密的。
-策略：查验3个相邻位置，有狼人则失去技能，无狼人则免疫狼刀。""",
-
-            "熊": """【熊专属策略】
-你的身份是秘密的。
-策略：相邻位置有狼人时法官会宣布咆哮，利用这个信息抿狼。""",
-        }
-        return strategies.get(role, """【通用策略】
-你的身份是秘密的，不要主动暴露。通过分析发言来判断其他玩家身份。""")
+        """获取角色专属策略提示（委托给player_strategies模块）"""
+        return get_role_strategy(role)
 
     def get_system_prompt(self) -> str:
         """生成系统提示"""
@@ -330,6 +257,43 @@ class PlayerAgent:
 
         return context
 
+    def get_recent_speeches(self, max_count: int = 10) -> str:
+        """获取本轮其他玩家的发言（用于上下文感知）"""
+        if not self.game_state:
+            return ""
+
+        speeches = []
+        # 从 day_actions 获取本轮发言
+        for action in self.game_state.day_actions[-max_count:]:
+            if action.speaker_id != self.player_id:
+                speaker = self.game_state.players.get(action.speaker_id)
+                speaker_name = speaker.name if speaker else f"ID:{action.speaker_id}"
+                speeches.append(f"【{speaker_name}】: {action.content}")
+
+        if speeches:
+            return "\n=== 本轮其他玩家发言 ===\n" + "\n".join(speeches)
+        return ""
+
+    def get_conversation_history_str(self, max_count: int = 10) -> str:
+        """获取对话历史字符串"""
+        if not self.conversation_history:
+            return ""
+
+        # 只取最近的历史
+        recent = self.conversation_history[-max_count:]
+        lines = []
+        for item in recent:
+            role = item.get("role", "user")
+            content = item.get("content", "")
+            if role == "ai":
+                lines.append(f"【你之前的发言】: {content}")
+            else:
+                lines.append(f"【其他玩家发言】: {content}")
+
+        if lines:
+            return "\n=== 你的发言历史 ===\n" + "\n".join(lines)
+        return ""
+
     def act(self, action_type: str, **kwargs) -> dict:
         """
         执行动作
@@ -359,6 +323,16 @@ class PlayerAgent:
             ("system", self.get_system_prompt()),
             ("human", self.get_current_context()),
         ]
+
+        # 添加本轮其他玩家的发言
+        recent_speeches = self.get_recent_speeches(max_count=10)
+        if recent_speeches:
+            messages.append(("human", recent_speeches))
+
+        # 添加对话历史
+        history_str = self.get_conversation_history_str(max_count=5)
+        if history_str:
+            messages.append(("human", history_str))
 
         if sanitized_prompt:
             messages.append(("human", sanitized_prompt))
@@ -390,6 +364,16 @@ class PlayerAgent:
             ("human", self.get_current_context()),
         ]
 
+        # 添加本轮其他玩家的发言
+        recent_speeches = self.get_recent_speeches(max_count=10)
+        if recent_speeches:
+            messages.append(("human", recent_speeches))
+
+        # 添加对话历史
+        history_str = self.get_conversation_history_str(max_count=5)
+        if history_str:
+            messages.append(("human", history_str))
+
         if sanitized_prompt:
             messages.append(("human", sanitized_prompt))
 
@@ -411,7 +395,7 @@ class PlayerAgent:
         }
 
     def get_speak_messages(self, prompt: str = "") -> list:
-        """获取发言用的消息列表（用于并发推理）"""
+        """获取发言用的消息列表（用于并行发言）"""
         sanitized_prompt = self._sanitize_input(prompt, MAX_PROMPT_LENGTH)
 
         messages = [
@@ -509,8 +493,19 @@ class PlayerAgent:
         messages = [
             ("system", self.get_system_prompt()),
             ("human", self.get_current_context()),
-            ("human", prompt),
         ]
+
+        # 添加本轮其他玩家的发言（投票前应该听完所有发言）
+        recent_speeches = self.get_recent_speeches(max_count=20)
+        if recent_speeches:
+            messages.append(("human", recent_speeches))
+
+        # 添加对话历史
+        history_str = self.get_conversation_history_str(max_count=10)
+        if history_str:
+            messages.append(("human", history_str))
+
+        messages.append(("human", prompt))
 
         response = self._invoke_llm_with_retry(messages)
         content = response.content if hasattr(response, "content") else str(response)

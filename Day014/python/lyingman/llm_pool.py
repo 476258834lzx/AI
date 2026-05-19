@@ -243,6 +243,9 @@ class LLMPool:
         """同步调用"""
         start_time = time.time()
         conn = None
+        prompt_tokens = 0
+        completion_tokens = 0
+        success = False
 
         try:
             with self.semaphore:
@@ -283,6 +286,13 @@ class LLMPool:
 
                     response = conn.client.invoke(langchain_messages)
                     content = response.content if hasattr(response, "content") else str(response)
+
+                    # 估算token数量（简化计算）
+                    total_text = " ".join([getattr(m, "content", str(m)) for m in langchain_messages])
+                    prompt_tokens = len(total_text) // 4  # 粗略估算
+                    completion_tokens = len(content) // 4
+
+                    success = True
                 else:
                     content = "LangChain未安装"
 
@@ -305,6 +315,11 @@ class LLMPool:
             )
 
         finally:
+            # 记录metrics日志
+            if success:
+                logger.info(f"LLM调用成功 | player={player_id} | prompt_tokens={prompt_tokens} | completion_tokens={completion_tokens} | latency_ms={int((time.time() - start_time) * 1000)}")
+            else:
+                logger.warning(f"LLM调用失败 | player={player_id} | latency_ms={int((time.time() - start_time) * 1000)}")
             if conn:
                 conn.mark_free()
                 self.return_connection(conn)

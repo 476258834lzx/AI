@@ -158,57 +158,184 @@ class Round:
     healed_players: list = field(default_factory=list)  # 被女巫救活的玩家ID列表
 
 
+# ============ 拆分后的子状态类 ============
+
+@dataclass
+class NightState:
+    """夜间状态 - 每个夜晚独立的上下文"""
+    # 狼人相关
+    wolf_kill_target: Optional[int] = None
+    wolf_discuss_proposals: dict[int, int] = field(default_factory=dict)
+    wolf_consensus_target: Optional[int] = None
+    wolf_awaiting_confirm: list[int] = field(default_factory=list)
+
+    # 神职技能结果
+    seer_check_result: Optional[dict] = None
+    fox_check_result: Optional[dict] = None
+    fox_lost_skill: bool = False
+    fox_last_check_has_wolf: bool = False
+
+    # 女巫相关
+    witch_heal_used: bool = False
+    witch_poison_used: bool = False
+    revives: list[int] = field(default_factory=list)
+
+    # 守卫相关
+    guardian_last_protect: Optional[int] = None
+
+    # 猎人相关
+    hunter_shoot_target: Optional[int] = None
+
+    # 狼美人相关
+    wolf_beauty_charm_target: Optional[int] = None
+
+    # 恶灵骑士反伤
+    evil_knight_checked_by: Optional[int] = None
+    evil_knight_poisoned_by: Optional[int] = None
+
+    # 吹笛人相关
+    flutist_charmed_ids: list[int] = field(default_factory=list)
+
+    # 熊相关
+    bear_roared_today: bool = False
+
+    def reset(self):
+        """夜晚结束时重置临时状态"""
+        self.wolf_kill_target = None
+        self.wolf_consensus_target = None
+        self.wolf_awaiting_confirm.clear()
+        self.hunter_shoot_target = None
+        self.wolf_beauty_charm_target = None
+        self.evil_knight_checked_by = None
+        self.bear_roared_today = False
+        self.revives.clear()
+        self.flutist_charmed_ids.clear()
+        # 注意：witch_heal_used/poison_used 是永久状态，不重置
+        # 注意：guardian_last_protect 是跨夜晚状态，需要保留
+
+
+@dataclass
+class DayState:
+    """白天状态 - 每个白天独立的上下文"""
+    # 警长竞选
+    sheriff_id: Optional[int] = None
+    sheriff_candidate_ids: list[int] = field(default_factory=list)
+    sheriff_votes: dict[int, int] = field(default_factory=dict)
+
+    # 投票放逐
+    vote_records: list[dict] = field(default_factory=dict)
+
+    # 遗言
+    last_words: str = ""
+
+    # 发言顺序
+    speech_order: list[int] = field(default_factory=list)
+
+    # 白天存活玩家
+    alive_at_day_start: list[int] = field(default_factory=list)
+
+    def reset(self):
+        """白天结束时重置"""
+        self.sheriff_candidate_ids.clear()
+        self.sheriff_votes.clear()
+        self.vote_records.clear()
+        self.last_words = ""
+        self.speech_order.clear()
+        self.alive_at_day_start.clear()
+
+
+@dataclass
+class PlayerState:
+    """玩家持久状态"""
+    # 基础信息
+    id: int
+    name: str
+    role: Optional[Role] = None
+
+    # 存活状态
+    status: PlayerStatus = PlayerStatus.ALIVE
+    death_cause: Optional[str] = None
+    death_day: Optional[int] = None
+
+    # 游戏内状态
+    is_sheriff: bool = False
+    is_cursed: bool = False
+    is_protected: bool = False
+    is_poisoned: bool = False
+    vote_count: int = 0
+
+    # 玩家私有知识
+    known_info: list = field(default_factory=list)
+    claimed_role: Optional[str] = None
+
+    def is_alive(self) -> bool:
+        return self.status == PlayerStatus.ALIVE
+
+    def can_vote(self) -> bool:
+        return self.is_alive() and self.role and self.role.can_vote and not self.is_cursed
+
+    def to_dict(self, hide_role: bool = False) -> dict:
+        data = {
+            "id": self.id,
+            "name": self.name,
+            "status": self.status.value,
+            "is_sheriff": self.is_sheriff,
+            "is_cursed": self.is_cursed,
+            "vote_count": self.vote_count,
+        }
+        if not hide_role and self.role:
+            data["role"] = self.role.name
+        return data
+
+    @classmethod
+    def from_player(cls, player: Player) -> "PlayerState":
+        """从Player创建PlayerState"""
+        return cls(
+            id=player.id,
+            name=player.name,
+            role=player.role,
+            status=player.status,
+            is_sheriff=player.is_sheriff,
+            is_cursed=player.is_cursed,
+            is_protected=player.is_protected,
+            is_poisoned=player.is_poisoned,
+            vote_count=player.vote_count,
+        )
+
+
+# ============ 重构后的GameState ============
+
 @dataclass
 class GameState:
-    """游戏状态"""
+    """游戏状态聚合根"""
+    # 核心数据
     players: dict[int, Player] = field(default_factory=dict)
     current_day: int = 1
     current_phase: RoundPhase = RoundPhase.DAY_START
-    sheriff_id: Optional[int] = None
-    sheriff_candidate_ids: list[int] = field(default_factory=list)
     winner: Optional[str] = None
     round_history: list[Round] = field(default_factory=list)
     night_actions: list[NightAction] = field(default_factory=list)
     day_actions: list[DayAction] = field(default_factory=list)
 
-    # 夜间信息（临时）
-    wolf_kill_target: Optional[int] = None
-    seer_check_result: Optional[dict] = None
-    witch_heal_used: bool = False
-    witch_poison_used: bool = False
-    guardian_last_protect: Optional[int] = None
+    # 临时状态（委托给子状态类）
+    night_state: NightState = field(default_factory=NightState)
+    day_state: DayState = field(default_factory=DayState)
 
-    # 中立角色信息
-    lovers: dict[int, int] = field(default_factory=dict)  # player_id -> lover_id
+    # 全局关系（跨玩家）
+    lovers: dict[int, int] = field(default_factory=dict)
     cupid_id: Optional[int] = None
     flutist_id: Optional[int] = None
     blood_moon_id: Optional[int] = None
     wild_child_id: Optional[int] = None
     wild_child_idol: Optional[int] = None
-    love_chain_type: Optional[str] = None  # 人狼链/人人链/狼狼链
+    love_chain_type: Optional[str] = None
 
-    # 狼美人魅惑
-    wolf_beauty_charm_target: Optional[int] = None
-
-    # 女巫救人
-    revives: list[int] = field(default_factory=list)  # 被女巫救活的玩家ID
-
-    # 狼人夜间商讨（共识机制）
-    wolf_discuss_proposals: dict[int, int] = field(default_factory=dict)  # player_id -> target_id
-    wolf_consensus_target: Optional[int] = None  # 共识目标
-    wolf_awaiting_confirm: list[int] = field(default_factory=list)  # 待确认的狼人ID
-
-    hunter_shoot_target: Optional[int] = None  # 猎人选择开枪带走的目标
-
-    # 恶灵骑士反伤记录
-    evil_knight_checked_by: Optional[int] = None  # 被哪个预言家查验过
-    evil_knight_poisoned_by: Optional[int] = None  # 被哪个女巫毒过
-
-    # 中立角色技能状态
-    fox_lost_skill: bool = False  # 狐狸是否失去技能
-    fox_last_check_has_wolf: bool = False  # 狐狸上次查验是否有狼人
-    bear_roared_today: bool = False  # 今天熊是否咆哮
-    flutist_charmed_ids: list[int] = field(default_factory=list)  # 被吹笛人迷惑的玩家ID
+    def __post_init__(self):
+        """初始化临时状态"""
+        if self.night_state is None:
+            self.night_state = NightState()
+        if self.day_state is None:
+            self.day_state = DayState()
 
     def get_alive_players(self) -> list[Player]:
         return [p for p in self.players.values() if p.is_alive()]
@@ -216,6 +343,173 @@ class GameState:
     def get_players_by_camp(self, camp: str) -> list[Player]:
         """获取阵营玩家"""
         return [p for p in self.get_alive_players() if p.role and p.role.camp.value == camp]
+
+    # ===== 状态切换方法 =====
+
+    def advance_to_night(self):
+        """进入夜晚 - 重置夜间临时状态"""
+        self.night_state = NightState()
+        # 保留跨夜晚状态
+        self.night_state.witch_heal_used = self.night_state.witch_heal_used  # 永久标记
+        self.night_state.witch_poison_used = self.night_state.witch_poison_used
+
+    def advance_to_day(self):
+        """进入白天 - 重置白天临时状态"""
+        self.day_state = DayState()
+
+    # ===== 便捷代理属性 =====
+
+    @property
+    def sheriff_id(self) -> Optional[int]:
+        return self.day_state.sheriff_id
+
+    @sheriff_id.setter
+    def sheriff_id(self, value: Optional[int]):
+        self.day_state.sheriff_id = value
+
+    @property
+    def sheriff_candidate_ids(self) -> list[int]:
+        return self.day_state.sheriff_candidate_ids
+
+    @sheriff_candidate_ids.setter
+    def sheriff_candidate_ids(self, value: list[int]):
+        self.day_state.sheriff_candidate_ids = value
+
+    @property
+    def wolf_kill_target(self) -> Optional[int]:
+        return self.night_state.wolf_kill_target
+
+    @wolf_kill_target.setter
+    def wolf_kill_target(self, value: Optional[int]):
+        self.night_state.wolf_kill_target = value
+
+    @property
+    def seer_check_result(self) -> Optional[dict]:
+        return self.night_state.seer_check_result
+
+    @seer_check_result.setter
+    def seer_check_result(self, value: Optional[dict]):
+        self.night_state.seer_check_result = value
+
+    @property
+    def witch_heal_used(self) -> bool:
+        return self.night_state.witch_heal_used
+
+    @witch_heal_used.setter
+    def witch_heal_used(self, value: bool):
+        self.night_state.witch_heal_used = value
+
+    @property
+    def witch_poison_used(self) -> bool:
+        return self.night_state.witch_poison_used
+
+    @witch_poison_used.setter
+    def witch_poison_used(self, value: bool):
+        self.night_state.witch_poison_used = value
+
+    @property
+    def guardian_last_protect(self) -> Optional[int]:
+        return self.night_state.guardian_last_protect
+
+    @guardian_last_protect.setter
+    def guardian_last_protect(self, value: Optional[int]):
+        self.night_state.guardian_last_protect = value
+
+    @property
+    def revives(self) -> list[int]:
+        return self.night_state.revives
+
+    @revives.setter
+    def revives(self, value: list[int]):
+        self.night_state.revives = value
+
+    @property
+    def hunter_shoot_target(self) -> Optional[int]:
+        return self.night_state.hunter_shoot_target
+
+    @hunter_shoot_target.setter
+    def hunter_shoot_target(self, value: Optional[int]):
+        self.night_state.hunter_shoot_target = value
+
+    @property
+    def wolf_beauty_charm_target(self) -> Optional[int]:
+        return self.night_state.wolf_beauty_charm_target
+
+    @wolf_beauty_charm_target.setter
+    def wolf_beauty_charm_target(self, value: Optional[int]):
+        self.night_state.wolf_beauty_charm_target = value
+
+    @property
+    def evil_knight_checked_by(self) -> Optional[int]:
+        return self.night_state.evil_knight_checked_by
+
+    @evil_knight_checked_by.setter
+    def evil_knight_checked_by(self, value: Optional[int]):
+        self.night_state.evil_knight_checked_by = value
+
+    @property
+    def evil_knight_poisoned_by(self) -> Optional[int]:
+        return self.night_state.evil_knight_poisoned_by
+
+    @evil_knight_poisoned_by.setter
+    def evil_knight_poisoned_by(self, value: Optional[int]):
+        self.night_state.evil_knight_poisoned_by = value
+
+    @property
+    def fox_lost_skill(self) -> bool:
+        return self.night_state.fox_lost_skill
+
+    @fox_lost_skill.setter
+    def fox_lost_skill(self, value: bool):
+        self.night_state.fox_lost_skill = value
+
+    @property
+    def fox_last_check_has_wolf(self) -> bool:
+        return self.night_state.fox_last_check_has_wolf
+
+    @fox_last_check_has_wolf.setter
+    def fox_last_check_has_wolf(self, value: bool):
+        self.night_state.fox_last_check_has_wolf = value
+
+    @property
+    def bear_roared_today(self) -> bool:
+        return self.night_state.bear_roared_today
+
+    @bear_roared_today.setter
+    def bear_roared_today(self, value: bool):
+        self.night_state.bear_roared_today = value
+
+    @property
+    def flutist_charmed_ids(self) -> list[int]:
+        return self.night_state.flutist_charmed_ids
+
+    @flutist_charmed_ids.setter
+    def flutist_charmed_ids(self, value: list[int]):
+        self.night_state.flutist_charmed_ids = value
+
+    @property
+    def wolf_discuss_proposals(self) -> dict[int, int]:
+        return self.night_state.wolf_discuss_proposals
+
+    @wolf_discuss_proposals.setter
+    def wolf_discuss_proposals(self, value: dict[int, int]):
+        self.night_state.wolf_discuss_proposals = value
+
+    @property
+    def wolf_consensus_target(self) -> Optional[int]:
+        return self.night_state.wolf_consensus_target
+
+    @wolf_consensus_target.setter
+    def wolf_consensus_target(self, value: Optional[int]):
+        self.night_state.wolf_consensus_target = value
+
+    @property
+    def wolf_awaiting_confirm(self) -> list[int]:
+        return self.night_state.wolf_awaiting_confirm
+
+    @wolf_awaiting_confirm.setter
+    def wolf_awaiting_confirm(self, value: list[int]):
+        self.night_state.wolf_awaiting_confirm = value
 
     # ===== 情侣相关方法 =====
 
@@ -300,11 +594,9 @@ class GameState:
         if not self.is_couple_wolf_human():
             return False
 
-        # 人狼链情侣存活状态检查（不要求丘比特存活）
         if not self.lovers:
             return False
 
-        # 获取人狼链的情侣（丘比特和其伴侣）
         cupid_or_lover_ids = []
         for pid in self.lovers:
             p = self.players.get(pid)
@@ -315,16 +607,13 @@ class GameState:
                     cupid_or_lover_ids.append(lover_id)
                 break
 
-        # 如果没有存活的丘比特，尝试从情侣中找人狼链
         if not cupid_or_lover_ids:
             for pid in self.lovers:
                 p = self.players.get(pid)
                 lover_id = self.get_lover(pid)
                 if p and lover_id is not None:
                     lover = self.players.get(lover_id)
-                    # 添加 role 非空检查
                     if p.is_alive() and lover and lover.is_alive() and p.role and lover.role:
-                        # 检查是否是人狼链（一人是狼，一人不是狼）
                         p_is_wolf = self._is_wolf_role(p.role.name)
                         l_is_wolf = self._is_wolf_role(lover.role.name)
                         if p_is_wolf != l_is_wolf:
@@ -334,7 +623,6 @@ class GameState:
         if len(cupid_or_lover_ids) < 2:
             return False
 
-        # 检查除了这对情侣外是否还有其他存活玩家
         alive = self.get_alive_players()
         other_alive = [p for p in alive if p.id not in cupid_or_lover_ids]
         return len(other_alive) == 0
@@ -365,9 +653,9 @@ class GameState:
         players_info = {}
         for pid, p in self.players.items():
             if pid == player_id:
-                players_info[pid] = p.to_dict(hide_role=False)  # 看到自己的角色
+                players_info[pid] = p.to_dict(hide_role=False)
             else:
-                players_info[pid] = p.to_dict(hide_role=True)  # 隐藏其他角色
+                players_info[pid] = p.to_dict(hide_role=True)
 
         return {
             "current_day": self.current_day,
@@ -379,9 +667,9 @@ class GameState:
                 {
                     "day": r.day,
                     "phase": r.phase.value,
-                    "actions": r.actions,  # 根据权限过滤
+                    "actions": r.actions,
                     "deaths": r.deaths,
                 }
-                for r in self.round_history[-3:]  # 只显示最近3轮
+                for r in self.round_history[-3:]
             ],
         }

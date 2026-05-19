@@ -1,8 +1,11 @@
 """上帝 - 负责回合管理和信息记录"""
+import logging
 from typing import Optional, TYPE_CHECKING
 from .game_state import GameState, Round, RoundPhase, NightPhase, NightAction, PlayerStatus
 if TYPE_CHECKING:
     from .player_agent import PlayerAgent
+
+logger = logging.getLogger(__name__)
 
 
 class God:
@@ -102,7 +105,7 @@ class God:
                 seer_id = seer_result.get("seer_id")
                 if seer_id:
                     self.game_state.evil_knight_checked_by = seer_id
-                    print(f"【{target.name}】是恶灵骑士，预兆家查验后触发反伤！")
+                    logger.info(f"【{target.name}】是恶灵骑士，预兆家查验后触发反伤！")
 
         # ===== 2. 处理女巫毒杀恶灵骑士反伤 =====
         for player in self.game_state.players.values():
@@ -111,7 +114,7 @@ class God:
                 witch_id = self._find_witch_id()
                 if witch_id:
                     self.game_state.evil_knight_poisoned_by = witch_id
-                    print(f"【{player.name}】是恶灵骑士，女巫毒杀触发反伤！")
+                    logger.info(f"【{player.name}】是恶灵骑士，女巫毒杀触发反伤！")
                     if witch_id not in deaths:
                         deaths.append(witch_id)
 
@@ -122,7 +125,7 @@ class God:
             if target and target.is_alive():
                 # 恶灵骑士免疫狼刀
                 if target.role and target.role.name == "恶灵骑士":
-                    print(f"【{target.name}】是恶灵骑士，免疫狼刀！")
+                    logger.info(f"【{target.name}】是恶灵骑士，免疫狼刀！")
                 elif not target.is_protected:
                     deaths.append(wolf_target)
 
@@ -147,7 +150,7 @@ class God:
             prophet = self.game_state.players.get(prophet_id)
             if prophet and prophet.is_alive() and prophet_id not in deaths:
                 deaths.append(prophet_id)
-                print(f"【{prophet.name}】被恶灵骑士反伤死亡！")
+                logger.info(f"【{prophet.name}】被恶灵骑士反伤死亡！")
 
         # ===== 7. 处理需要立即开枪的猎人 =====
         for player_id in deaths[:]:  # 使用切片避免修改列表时出问题
@@ -155,10 +158,10 @@ class God:
             if player and player.role and player.role.can_shoot_on_death:
                 # 猎人被女巫毒死不能开枪
                 if player.is_poisoned:
-                    print(f"【{player.name}】被女巫毒死，无法开枪")
+                    logger.info(f"【{player.name}】被女巫毒死，无法开枪")
                 else:
                     # 立即调用LLM让猎人选择开枪目标
-                    print(f"【{player.name}】死亡，正在决定是否开枪...")
+                    logger.info(f"【{player.name}】死亡，正在决定是否开枪...")
                     if hunter_callback:
                         # 获取可开枪目标（排除自己和已死亡玩家）
                         candidates = [pid for pid, p in self.game_state.players.items()
@@ -169,9 +172,9 @@ class God:
                                 deaths.append(target_id)
                                 target = self.game_state.players.get(target_id)
                                 if target:
-                                    print(f"【{player.name}】开枪带走了【{target.name}】")
+                                    logger.info(f"【{player.name}】开枪带走了【{target.name}】")
                         else:
-                            print(f"【{player.name}】选择不开枪")
+                            logger.info(f"【{player.name}】选择不开枪")
 
         # ===== 8. 执行死亡 =====
         for player_id in deaths:
@@ -283,7 +286,7 @@ class God:
                     lover.status = PlayerStatus.DEAD_NIGHT
                     if self.current_round:
                         self.current_round.deaths.append(lover_id)
-                    print(f"【{lover.name}】因情侣殉情死亡")
+                    logger.info(f"【{lover.name}】因情侣殉情死亡")
 
         deaths.extend(new_deaths)
 

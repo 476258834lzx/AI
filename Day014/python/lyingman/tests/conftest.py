@@ -35,7 +35,7 @@ def game_logic(game_state):
 
 
 @pytest.fixture
-def populated_game(re referee):
+def populated_game(referee):
     """创建已分发角色的游戏"""
     state = referee.init_game([f"玩家{i+1}" for i in range(8)])
     return referee, state
