@@ -3,6 +3,7 @@ import json
 import time
 import re
 import asyncio
+import logging
 from typing import Optional, Callable, Any
 
 from .game_state import GameState, Player
@@ -12,6 +13,8 @@ from .emotion_skills import get_player_emotion_system, create_emotion_system
 from .config import get_llm_config, LLMProvider
 from .llm_pool import get_llm_pool, LLMResponse, LLMRequest, LLMPool
 from .player_strategies import get_role_strategy, is_wolf_role
+
+logger = logging.getLogger("game.player_agent")
 
 
 # LLM调用配置
@@ -41,46 +44,41 @@ class PlayerAgent:
         players: list["PlayerAgent"],
         prompt: str = "",
     ) -> dict[int, str]:
-        """
-        并行发言 - 多个玩家同时发言
-
-        Args:
-            players: PlayerAgent列表
-            prompt: 发言提示
-
-        Returns:
-            {player_id: speech, ...}
-        """
+        """并行发言（异步 + 流式输出）"""
         if not players:
             return {}
 
-        # 收集所有玩家的消息
-        requests = []
-        player_map = {}
-
-        for player in players:
-            messages = player.get_speak_messages(prompt)
-            requests.append((player.player_id, messages))
-            player_map[player.player_id] = player
-
-        # 使用LLM池进行批量推理
-        pool = cls.get_llm_pool()
-        results = await pool.batch_inference(requests)
-
-        # 处理结果
         speeches = {}
-        for player_id, result in results.items():
-            player = player_map.get(player_id)
-            if player and result.success:
-                speech = result.content
-                # 应用情绪调整
-                speech = player.emotion_system.generate_speech_with_emotion(speech)
-                speeches[player_id] = speech
 
-                # 更新对话历史
-                player._add_to_history("ai", speech)
+        async def speak_one(player):
+            messages = player.get_speak_messages(prompt)
+            chunks = []
+
+            loop = asyncio.get_event_loop()
+            pool = cls.get_llm_pool()
+
+            def sync_stream():
+                for chunk in pool.stream(messages):
+                    chunks.append(chunk)
+                    print(chunk, end="", flush=True)
+                print()
+
+            await loop.run_in_executor(None, sync_stream)
+
+            speech = "".join(chunks)
+            speech = player.emotion_system.generate_speech_with_emotion(speech)
+            player._add_to_history("ai", speech)
+            return player.player_id, speech
+
+        tasks = [speak_one(p) for p in players]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        for result in results:
+            if isinstance(result, Exception):
+                logger.error(f"并行发言失败: {result}")
             else:
-                speeches[player_id] = f"[推理失败: {result.error if hasattr(result, 'error') else 'Unknown'}]"
+                pid, speech = result
+                speeches[pid] = speech
 
         return speeches
 
@@ -90,46 +88,30 @@ class PlayerAgent:
         players: list["PlayerAgent"],
         prompt: str = "",
     ) -> dict[int, str]:
-        """
-        并行发言（同步版本）
-
-        Args:
-            players: PlayerAgent列表
-            prompt: 发言提示
-
-        Returns:
-            {player_id: speech, ...}
-        """
+        """并行发言（同步版本 + 流式输出）"""
         if not players:
             return {}
 
-        # 收集所有玩家的消息
-        requests = []
-        player_map = {}
+        speeches = {}
+        pool = cls.get_llm_pool()
 
         for player in players:
             messages = player.get_speak_messages(prompt)
-            requests.append((player.player_id, messages))
-            player_map[player.player_id] = player
+            chunks = []
 
-        # 使用LLM池进行批量推理
-        pool = cls.get_llm_pool()
-        results = pool.batch_inference_sync(requests)
+            try:
+                for chunk in pool.stream(messages):
+                    chunks.append(chunk)
+                    print(chunk, end="", flush=True)
+                print()
 
-        # 处理结果
-        speeches = {}
-        for player_id, result in results.items():
-            player = player_map.get(player_id)
-            if player and result.success:
-                speech = result.content
-                # 应用情绪调整
+                speech = "".join(chunks)
                 speech = player.emotion_system.generate_speech_with_emotion(speech)
-                speeches[player_id] = speech
-
-                # 更新对话历史
+                speeches[player.player_id] = speech
                 player._add_to_history("ai", speech)
-            else:
-                speeches[player_id] = f"[推理失败: {result.error if hasattr(result, 'error') else 'Unknown'}]"
+            except Exception as e:
+                logger.error(f"并行发言失败 player={player.player_id}: {e}")
+                speeches[player.player_id] = f"[推理失败: {e}]"
 
         return speeches
 
@@ -232,30 +214,38 @@ class PlayerAgent:
 
 {self.emotion_system.get_speech_prompt({})}"""
 
+    def get_speech_system_prompt(self) -> str:
+        """精简版系统提示（用于发言环节，避免token超限）"""
+        role = self.get_role()
+        role_desc = f"【{role}】" if role else ""
+
+        return f"""你是狼人杀游戏玩家{self.player_id}。
+
+你的秘密身份：{role_desc}
+{self.emotion_system.get_speech_prompt({})}
+
+发言要求：
+- 不要开头说"我是XX"
+- 狼人必须伪装好人发言
+- 简洁有力，50字以内
+- 符合当前局势"""
+
 
 
     def get_current_context(self) -> str:
-        """获取当前游戏上下文"""
+        """获取当前游戏上下文（精简版）"""
         if not self.game_state:
             return "游戏未开始"
 
-        player = self.game_state.players.get(self.player_id)
         alive_players = self.game_state.get_alive_players()
+        player = self.game_state.players.get(self.player_id)
 
-        context = f"""=== 当前游戏状态 ===
-第{self.game_state.current_day}天
-阶段: {self.game_state.current_phase.value}
-你的ID: {self.player_id}
+        # 精简格式：只显示ID和存活状态
+        player_info = " ".join([f"ID:{p.id}" for p in alive_players])
 
-存活玩家: {len(alive_players)}人
-"""
-        for p in alive_players:
-            role_info = f"【{p.role.name}】" if p.role and p.id == self.player_id else ""
-            # 截断过长的玩家名称
-            name = p.name[:MAX_PLAYER_NAME_LENGTH]
-            context += f"  ID:{p.id} {name} {role_info}\n"
-
-        return context
+        return f"""【第{self.game_state.current_day}天】
+存活玩家({len(alive_players)}人): {player_info}
+你是ID:{self.player_id}{f" 【{player.role.name}】" if player and player.role else ""}"""
 
     def get_recent_speeches(self, max_count: int = 10) -> str:
         """获取本轮其他玩家的发言（用于上下文感知）"""
@@ -315,10 +305,10 @@ class PlayerAgent:
             return {"error": f"未知动作类型: {action_type}"}
 
     def speak(self, prompt: str = "") -> dict:
-        """发言（同步，使用共享LLM池）"""
-        # prompt 输入验证和过滤
+        """发言（同步，使用共享LLM池 + 流式输出）"""
         sanitized_prompt = self._sanitize_input(prompt, MAX_PROMPT_LENGTH)
 
+        # 使用完整系统提示
         messages = [
             ("system", self.get_system_prompt()),
             ("human", self.get_current_context()),
@@ -339,11 +329,8 @@ class PlayerAgent:
 
         messages.append(("human", "请发表你的发言："))
 
-        response = self._invoke_llm_with_retry(messages)
-        speech = response.content if hasattr(response, "content") else str(response)
-
-        # 应用情绪调整
-        speech = self.emotion_system.generate_speech_with_emotion(speech)
+        # 流式收集响应
+        speech = self._stream_invoke(messages)
 
         # 更新对话历史
         self._add_to_history("human", sanitized_prompt or "")
@@ -353,10 +340,29 @@ class PlayerAgent:
             "player_id": self.player_id,
             "speech": speech,
         }
+
+    def _stream_invoke(self, messages: list) -> str:
+        """流式调用LLM并收集完整响应"""
+        pool = self.get_llm_pool()
+        chunks = []
+
+        try:
+            for chunk in pool.stream(messages):
+                chunks.append(chunk)
+                # 可选：实时打印 chunks[-1]
+                print(chunk, end="", flush=True)
+            print()  # 换行
+        except Exception as e:
+            logger.error(f"流式调用失败: {e}")
+            return f"LLM调用失败: {e}"
+
+        speech = "".join(chunks)
+        # 应用情绪调整（会自动清理think标签）
+        speech = self.emotion_system.generate_speech_with_emotion(speech)
+        return speech
 
     async def a_speak(self, prompt: str = "") -> dict:
-        """异步发言（使用共享LLM池）"""
-        # prompt 输入验证和过滤
+        """异步发言（使用共享LLM池 + 流式输出）"""
         sanitized_prompt = self._sanitize_input(prompt, MAX_PROMPT_LENGTH)
 
         messages = [
@@ -364,12 +370,10 @@ class PlayerAgent:
             ("human", self.get_current_context()),
         ]
 
-        # 添加本轮其他玩家的发言
         recent_speeches = self.get_recent_speeches(max_count=10)
         if recent_speeches:
             messages.append(("human", recent_speeches))
 
-        # 添加对话历史
         history_str = self.get_conversation_history_str(max_count=5)
         if history_str:
             messages.append(("human", history_str))
@@ -379,13 +383,9 @@ class PlayerAgent:
 
         messages.append(("human", "请发表你的发言："))
 
-        response = await self._ainvoke_llm_with_retry(messages)
-        speech = response.content if hasattr(response, "content") else str(response)
+        # 异步流式收集
+        speech = await self._async_stream_invoke(messages)
 
-        # 应用情绪调整
-        speech = self.emotion_system.generate_speech_with_emotion(speech)
-
-        # 更新对话历史
         self._add_to_history("human", sanitized_prompt or "")
         self._add_to_history("ai", speech)
 
@@ -393,15 +393,41 @@ class PlayerAgent:
             "player_id": self.player_id,
             "speech": speech,
         }
+
+    async def _async_stream_invoke(self, messages: list) -> str:
+        """异步流式调用LLM"""
+        loop = asyncio.get_event_loop()
+        chunks = []
+
+        def sync_stream():
+            pool = self.get_llm_pool()
+            for chunk in pool.stream(messages):
+                chunks.append(chunk)
+                print(chunk, end="", flush=True)
+            print()
+
+        await loop.run_in_executor(None, sync_stream)
+        speech = "".join(chunks)
+        speech = self.emotion_system.generate_speech_with_emotion(speech)
+        return speech
 
     def get_speak_messages(self, prompt: str = "") -> list:
         """获取发言用的消息列表（用于并行发言）"""
         sanitized_prompt = self._sanitize_input(prompt, MAX_PROMPT_LENGTH)
 
+        # 使用完整系统提示
         messages = [
             ("system", self.get_system_prompt()),
             ("human", self.get_current_context()),
         ]
+
+        recent_speeches = self.get_recent_speeches(max_count=10)
+        if recent_speeches:
+            messages.append(("human", recent_speeches))
+
+        history_str = self.get_conversation_history_str(max_count=5)
+        if history_str:
+            messages.append(("human", history_str))
 
         if sanitized_prompt:
             messages.append(("human", sanitized_prompt))
@@ -526,7 +552,10 @@ class PlayerAgent:
                 if target_id in candidates:
                     return target_id
 
-        # 无法解析时抛出异常而不是隐式选择第一个
+        # 无法解析时记录警告并选择第一个候选人
+        logger.warning(f"[VOTE] 无法解析投票目标，选择第一个候选人: {candidates[0] if candidates else None}")
+        if candidates:
+            return candidates[0]
         raise ValueError(f"无法从回复中解析有效的投票目标: {content[:100]}")
 
     def use_skill(self, skill_name: str, target_id: Optional[int] = None) -> dict:

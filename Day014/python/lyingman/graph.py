@@ -1,4 +1,5 @@
 """LangGraph游戏流程图"""
+import logging
 from typing import TypedDict, Optional
 from collections import Counter
 import random
@@ -7,9 +8,11 @@ from langgraph.graph import StateGraph, END
 from .game_state import GameState, RoundPhase, NightPhase, PlayerStatus
 from .referee import Referee
 from .god import God
-from .player_agent import PlayerAgent
+from .player_agent import PlayerAgent, HumanPlayerAgent
 from .roles import RoleType, WOLF_ROLE_TYPES
 from .event_system import EventType, emit
+
+logger = logging.getLogger("game.graph")
 
 
 class GameGraphState(TypedDict):
@@ -196,7 +199,8 @@ class WerewolfGraph:
 
     def check_sheriff_election(self, state: GameGraphState) -> str:
         """检查是否进行警长竞选（仅第一天）"""
-        if state["current_day"] == 1:
+        # 使用标志位判断，避免 current_day 递增带来的混乱
+        if not state["game_state"].sheriff_election_done:
             return "election"
         return "skip"
 
@@ -216,8 +220,9 @@ class WerewolfGraph:
         return "continue"
 
     def check_cupid_after(self, state: GameGraphState) -> str:
-        """丘比特连线后检查是否需要野孩子环节"""
-        if state["current_day"] == 1:
+        """丘比特连线后检查是否需要野孩子环节（仅第一晚）"""
+        # 只有第一晚才需要处理野孩子
+        if not state["game_state"].sheriff_election_done:
             wild_child_id = self._get_neutral_role_player(state, RoleType.WILD_CHILD)
             if wild_child_id is not None:
                 return "wild_child"
@@ -375,6 +380,8 @@ class WerewolfGraph:
             else:
                 state["messages"].append("警长竞选平票")
 
+        # 标记警长竞选已完成
+        game_state.sheriff_election_done = True
         state["current_phase"] = "sheriff_end"
         return state
 
@@ -388,18 +395,39 @@ class WerewolfGraph:
 
         speech_order = god.get_speech_order()
 
-        for pid in speech_order:
+        if not speech_order:
+            state["messages"].append("【发言环节】无存活玩家发言")
+            state["current_phase"] = "speech_end"
+            return state
+
+        state["messages"].append(f"【发言环节】{len(speech_order)}名存活玩家开始发言")
+
+        for idx, pid in enumerate(speech_order):
             agent = players.get(pid)
             if not agent:
+                logger.warning(f"[SPEECH] 玩家 {pid} 无Agent，跳过")
                 continue
 
             player = game_state.players.get(pid)
             if not player or not player.is_alive():
+                logger.warning(f"[SPEECH] 玩家 {pid} 不存在或已死亡，跳过")
                 continue
 
-            prompt = f"你是第{len(speech_order)}个发言"
-            result = agent.speak(prompt)
+            # 发言序号使用实际索引 + 1
+            prompt = f"你是第{idx + 1}个发言（共{len(speech_order)}人）"
+
+            # 人类玩家需要交互，AI玩家直接发言
+            if isinstance(agent, HumanPlayerAgent):
+                result = agent.speak(prompt)
+            else:
+                # AI玩家直接调用speak方法
+                result = agent.speak(prompt)
+                # 更新对话历史
+                if "speech" in result:
+                    agent._add_to_history("ai", result["speech"])
+
             god.record_day_action(pid, result["speech"], players)
+            state["messages"].append(f"【{player.name}】: {result['speech']}")
 
             # 发布发言事件
             emit(EventType.PLAYER_VOTE, source_id=pid, data={"action": "speak", "content": result["speech"], "phase": "day_speech"})
@@ -605,6 +633,7 @@ class WerewolfGraph:
 
     def node_wolf_beauty_charm(self, state: GameGraphState) -> GameGraphState:
         """狼美人魅惑"""
+        logger.info(f"[NODE] wolf_beauty_charm - day:{state['current_day']}")
         game_state = state["game_state"]
         players = state["players"]
 
@@ -612,6 +641,7 @@ class WerewolfGraph:
         wolf_beauty_ids = self._get_role_players(state, RoleType.WOLF_BEAUTY)
 
         if not wolf_beauty_ids:
+            logger.info(f"[NODE] wolf_beauty_charm - 无存活狼美人，跳过")
             state["messages"].append("无存活狼美人")
             state["current_phase"] = "wolf_beauty_end"
             return state
@@ -620,6 +650,7 @@ class WerewolfGraph:
         agent = players.get(wolf_beauty_id)
 
         if not agent:
+            logger.info(f"[NODE] wolf_beauty_charm - 无AI代理，跳过")
             state["current_phase"] = "wolf_beauty_end"
             return state
 
@@ -634,8 +665,10 @@ class WerewolfGraph:
             target = game_state.players.get(charm_target)
             target_name = target.name if target else f"ID:{charm_target}"
             state["messages"].append(f"狼美人魅惑了{target_name}")
+            logger.info(f"[NODE] wolf_beauty_charm - 狼美人魅惑了 {target_name}")
 
         state["current_phase"] = "wolf_beauty_end"
+        logger.info(f"[NODE] wolf_beauty_charm 完成，下一步应进入 seer_check")
         return state
 
     def node_cupid_link(self, state: GameGraphState) -> GameGraphState:
@@ -881,6 +914,7 @@ class WerewolfGraph:
 
     def node_wolf_kill(self, state: GameGraphState) -> GameGraphState:
         """狼人刀人 - 共识机制"""
+        logger.info(f"[NODE] wolf_kill - day:{state['current_day']}")
         god = state["god"]
         game_state = state["game_state"]
         players = state["players"]
@@ -967,6 +1001,7 @@ class WerewolfGraph:
 
     def node_seer_check(self, state: GameGraphState) -> GameGraphState:
         """预言家查验"""
+        logger.info(f"[NODE] seer_check - day:{state['current_day']}, phase:{state.get('current_phase')}")
         god = state["god"]
         game_state = state["game_state"]
         players = state["players"]

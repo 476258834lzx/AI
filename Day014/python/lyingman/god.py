@@ -28,8 +28,11 @@ class God:
         return self.current_round
 
     def start_day(self) -> RoundPhase:
-        """开启白天"""
-        self.game_state.current_day += 1
+        """开启白天（第一天不递增day数，因为初始化时已是第1天）"""
+        # 第一晚结束后进入第1天白天，current_day保持为1
+        # 从第2天开始才递增
+        if self.game_state.current_day > 1:
+            self.game_state.current_day += 1
         return self.start_new_round(RoundPhase.DAY_START)
 
     def start_night(self) -> RoundPhase:

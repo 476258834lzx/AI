@@ -317,6 +317,9 @@ class GameState:
     night_actions: list[NightAction] = field(default_factory=list)
     day_actions: list[DayAction] = field(default_factory=list)
 
+    # 警长竞选标记（仅第一天进行）
+    sheriff_election_done: bool = False
+
     # 临时状态（委托给子状态类）
     night_state: NightState = field(default_factory=NightState)
     day_state: DayState = field(default_factory=DayState)

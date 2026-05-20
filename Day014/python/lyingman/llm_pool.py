@@ -2,7 +2,7 @@
 import time
 import threading
 import asyncio
-from typing import Optional, Dict, Any, List, Callable
+from typing import Optional, Dict, Any, List, Callable, Iterator
 from dataclasses import dataclass, field
 from queue import Queue, Empty
 from enum import Enum
@@ -35,9 +35,10 @@ class LLMConfig:
     base_url: str = "http://localhost:11434"
     api_key: str = "EMPTY"
     temperature: float = 0.7
-    timeout: int = 30
+    timeout: int = 120
     max_retries: int = 3
     retry_delay: float = 2.0
+    max_model_len: int = 102400  # 最大上下文长度
 
 
 @dataclass
@@ -152,6 +153,7 @@ class LLMPool:
                 api_key=config.api_key,
                 temperature=config.temperature,
                 timeout=config.timeout,
+                max_tokens=8192,  # 输出最大tokens
             )
         else:
             return ChatOllama(
@@ -232,6 +234,25 @@ class LLMPool:
                 results[player_id] = result
 
         return results
+
+    def batch_inference_sync(self, requests: List[tuple]) -> Dict[int, LLMResponse]:
+        """同步批量推理"""
+        results = {}
+        for player_id, messages in requests:
+            try:
+                result = self._sync_invoke(player_id, messages)
+                results[player_id] = result
+            except Exception as e:
+                results[player_id] = LLMResponse(
+                    request_id=str(player_id),
+                    success=False,
+                    error=str(e),
+                )
+        return results
+
+    def stream_invoke(self, player_id: int, messages: List[Dict]) -> Iterator[str]:
+        """流式调用（兼容player_agent接口）"""
+        yield from self.stream(messages)
 
     async def _async_invoke(self, player_id: int, messages: List[Dict]) -> LLMResponse:
         """异步调用"""
@@ -328,10 +349,62 @@ class LLMPool:
         """同步调用接口"""
         return self._sync_invoke(0, messages)
 
+    def stream(self, messages: List[Dict]) -> Iterator[str]:
+        """流式调用接口，返回生成器
+
+        Args:
+            messages: 消息列表
+
+        Yields:
+            str: 流式输出的文本片段
+        """
+        if not HAS_LANGCHAIN:
+            yield "LangChain未安装"
+            return
+
+        conn = None
+        try:
+            conn = self.get_connection(timeout=60.0)
+            if not conn:
+                yield "获取连接超时"
+                return
+
+            from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
+            langchain_messages = []
+
+            for msg in messages:
+                if isinstance(msg, dict):
+                    role = msg.get("role", "user")
+                    content = msg.get("content", str(msg))
+                elif isinstance(msg, (list, tuple)) and len(msg) >= 2:
+                    role = msg[0]
+                    content = msg[1]
+                else:
+                    continue
+
+                if role == "system":
+                    langchain_messages.append(SystemMessage(content=content))
+                elif role in ("ai", "assistant"):
+                    langchain_messages.append(AIMessage(content=content))
+                else:
+                    langchain_messages.append(HumanMessage(content=content))
+
+            # 流式调用
+            for chunk in conn.client.stream(langchain_messages):
+                if hasattr(chunk, "content") and chunk.content:
+                    yield chunk.content
+
+        except Exception as e:
+            logger.error(f"LLM流式调用失败: {e}")
+            yield f"错误: {e}"
+        finally:
+            if conn:
+                conn.mark_free()
+                self.return_connection(conn)
+
 
 def get_llm_pool(pool_size: int = 3, max_concurrent_per_client: int = 5) -> LLMPool:
     """获取LLM连接池实例"""
-    # 每次都使用正确的配置重新创建，避免单例缓存问题
     from lyingman.config import get_llm_config
     config_dict = get_llm_config()
     config = LLMConfig(
@@ -340,7 +413,8 @@ def get_llm_pool(pool_size: int = 3, max_concurrent_per_client: int = 5) -> LLMP
         base_url=config_dict.get('base_url', 'http://localhost:8000/v1'),
         api_key=config_dict.get('api_key', 'EMPTY'),
         temperature=config_dict.get('temperature', 0.7),
-        timeout=config_dict.get('timeout', 30),
+        timeout=config_dict.get('timeout', 120),
+        max_model_len=config_dict.get('max_model_len', 102400),
     )
     pool = LLMPool(pool_size=pool_size, max_concurrent_per_client=max_concurrent_per_client, config=config)
     return pool

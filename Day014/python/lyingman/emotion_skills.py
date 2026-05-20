@@ -1,4 +1,5 @@
 """情绪技能系统 - 集成qiqing-liuyu的七情六欲发言技能"""
+import re
 from typing import Optional
 from langchain_core.tools import tool
 
@@ -144,6 +145,10 @@ class EmotionSystem:
         emotion: Optional[str] = None,
     ) -> str:
         """根据情绪调整发言"""
+        # 清理 LLM 响应中的 think 标签
+        base_speech = re.sub(r'<think>.*?</think>', '', base_speech, flags=re.DOTALL).strip()
+        base_speech = re.sub(r'</?think>', '', base_speech).strip()
+
         if emotion:
             self.update_emotion(emotion, 0.2)
 

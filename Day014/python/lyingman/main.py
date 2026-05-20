@@ -109,8 +109,9 @@ class WerewolfGame:
                 print(f"\n你的角色是: 【{role}】")
                 print(get_role_prompt(role))
 
-        # 打印角色分配
-        self.print_role_distribution()
+        # 观战模式显示所有角色，游玩模式不提前公布身份
+        if self.mode == "watch":
+            self.print_role_distribution()
 
         # 构建初始状态
         initial_state = GameGraphState(
