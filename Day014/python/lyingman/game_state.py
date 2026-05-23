@@ -107,8 +107,17 @@ class Player:
     vote_count: int = 0           # 得票数
     last_words: str = ""           # 遗言
 
+    # 狼人战术分工（由 wolf_strategy 模块设置）
+    speech_assignment: Optional[str] = None  # 白天任务: bluff/hook/rush/frame/silent
+    night_role: Optional[str] = None        # 夜间角色: leader/bluffer/rusher/supporter/saboteur
+    speech_style: Optional[str] = None      # 发言风格: rational/agitation/performance/pressure/pua
+
     def is_alive(self) -> bool:
         return self.status == PlayerStatus.ALIVE
+
+    def is_wolf(self) -> bool:
+        """检查是否为狼人"""
+        return self.role is not None and self.role.is_wolf()
 
     def can_vote(self) -> bool:
         return self.is_alive() and self.role and self.role.can_vote and not self.is_cursed
@@ -156,6 +165,8 @@ class Round:
     deaths: list = field(default_factory=list)  # [player_id, ...]
     # 重命名避免与 GameState.revives 冲突
     healed_players: list = field(default_factory=list)  # 被女巫救活的玩家ID列表
+    # 发言摘要
+    speech_summary: Optional[dict] = None  # 白天发言摘要
 
 
 # ============ 拆分后的子状态类 ============
@@ -223,13 +234,17 @@ class DayState:
     sheriff_votes: dict[int, int] = field(default_factory=dict)
 
     # 投票放逐
-    vote_records: list[dict] = field(default_factory=dict)
+    vote_records: list[dict] = field(default_factory=list)
 
     # 遗言
     last_words: str = ""
 
     # 发言顺序
     speech_order: list[int] = field(default_factory=list)
+    speech_clockwise: Optional[bool] = None  # 发言方向：True=顺时针, False=逆时针, None=随机
+
+    # 警徽流
+    badge_stream_ids: list[int] = field(default_factory=list)  # 警徽流：警长指定的警徽传递顺序
 
     # 白天存活玩家
     alive_at_day_start: list[int] = field(default_factory=list)
@@ -241,7 +256,9 @@ class DayState:
         self.vote_records.clear()
         self.last_words = ""
         self.speech_order.clear()
+        self.speech_clockwise = None
         self.alive_at_day_start.clear()
+        self.badge_stream_ids.clear()
 
 
 @dataclass
@@ -320,6 +337,9 @@ class GameState:
     # 警长竞选标记（仅第一天进行）
     sheriff_election_done: bool = False
 
+    # 警徽持有者
+    badge_holder_id: Optional[int] = None  # 当前持有警徽的玩家ID
+
     # 临时状态（委托给子状态类）
     night_state: NightState = field(default_factory=NightState)
     day_state: DayState = field(default_factory=DayState)
@@ -351,10 +371,13 @@ class GameState:
 
     def advance_to_night(self):
         """进入夜晚 - 重置夜间临时状态"""
+        old_state = getattr(self, 'night_state', None)
         self.night_state = NightState()
-        # 保留跨夜晚状态
-        self.night_state.witch_heal_used = self.night_state.witch_heal_used  # 永久标记
-        self.night_state.witch_poison_used = self.night_state.witch_poison_used
+        # 保留跨夜晚状态（永久标记）
+        if old_state:
+            self.night_state.witch_heal_used = old_state.witch_heal_used
+            self.night_state.witch_poison_used = old_state.witch_poison_used
+            self.night_state.guardian_last_protect = old_state.guardian_last_protect
 
     def advance_to_day(self):
         """进入白天 - 重置白天临时状态"""

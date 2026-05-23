@@ -6347,3 +6347,6 @@ emit(EventType.PLAYER_VOTE, source_id=pid, target_id=target, ...)
 emit(EventType.SKILL_USED, source_id=pid, target_id=target, ...)
 emit(EventType.GAME_END, source_id=-1, ...)
 项目已改造为架构更清晰、事件驱动、监控完善的狼人杀AI系统。
+
+============================================================================
+我的项目路径在/data/Workspace/airelearn/Day014/python/lyingman，你开启多agent，测试工程师、架构师、后端工程师、LLM算法工程师，多角色进行讨论，按照合适的设计模式帮我对项目进行工程化重构，将该项目改造成一个非常不错的项目。把你发现的问题，和重构的流程，重构代码位置记录到log.txt中。

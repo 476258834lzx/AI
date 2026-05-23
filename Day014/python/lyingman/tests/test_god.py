@@ -1,8 +1,8 @@
 """god模块测试"""
 import pytest
-from lyingman.god import God
-from lyingman.game_state import GameState, Player, Role, RoundPhase, PlayerStatus
-from lyingman.roles import RoleType, Camp
+from lying_man.god import God
+from lying_man.game_state import GameState, Player, Role, RoundPhase, PlayerStatus
+from lying_man.roles import RoleType, Camp
 
 
 @pytest.fixture
@@ -49,11 +49,21 @@ class TestRoundManagement:
 
     def test_start_day(self, god, game_state):
         """测试开启白天"""
+        # 第一天不递增（初始化时已是第1天）
         game_state.current_day = 1
         god.start_new_round(RoundPhase.DAY_START)
         god.add_to_history()
         round_obj = god.start_day()
-        assert game_state.current_day == 2
+        assert game_state.current_day == 1  # 第一天保持不变
+        assert round_obj.day == 1
+
+        # 第二天才递增
+        game_state.current_day = 2
+        god.start_new_round(RoundPhase.DAY_START)
+        god.add_to_history()
+        round_obj = god.start_day()
+        assert game_state.current_day == 3
+        assert round_obj.day == 3
 
     def test_start_night(self, god, game_state):
         """测试开启夜晚"""
@@ -176,7 +186,7 @@ class TestActionRecording:
 
     def test_record_action(self, god, game_state):
         """测试记录夜间动作"""
-        from lyingman.game_state import NightPhase
+        from lying_man.game_state import NightPhase
         god.start_new_round(RoundPhase.NIGHT_START)
         god.record_action(NightPhase.WOLF_KILL, actor_id=0, target_id=3, result="刀杀", success=True)
         assert len(god.current_round.actions) == 1
@@ -195,7 +205,7 @@ class TestNightPhaseOrder:
 
     def test_get_night_action_order(self, god):
         """测试夜间动作顺序"""
-        from lyingman.game_state import NightPhase
+        from lying_man.game_state import NightPhase
         order = god.get_night_action_order()
         assert len(order) == 7
         assert order[0][0] == NightPhase.WOLF_DISCUSS

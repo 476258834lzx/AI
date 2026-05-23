@@ -4,12 +4,12 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from lyingman.game_state import GameState, Player, PlayerStatus
-from lyingman.roles import RoleType, Camp, WOLF_ROLE_TYPES, GOOD_ROLE_TYPES
-from lyingman.game_logic import GameLogic
-from lyingman.good_roles import create_good_role
-from lyingman.wolf_roles import create_wolf_role
-from lyingman.neutral_roles import create_neutral_role
+from lying_man.game_state import GameState, Player, PlayerStatus
+from lying_man.roles import RoleType, Camp, WOLF_ROLE_TYPES, GOOD_ROLE_TYPES
+from lying_man.game_logic import GameLogic
+from lying_man.good_roles import create_good_role
+from lying_man.wolf_roles import create_wolf_role
+from lying_man.neutral_roles import create_neutral_role
 
 
 class TestWinCondition(unittest.TestCase):

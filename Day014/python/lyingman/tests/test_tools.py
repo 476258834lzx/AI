@@ -1,10 +1,10 @@
 """tools模块测试 - 直接测试工具函数逻辑"""
 import pytest
-from lyingman.tools import (
+from lying_man.tools import (
     get_available_tools, get_night_action_tools,
 )
-from lyingman.game_state import GameState, Player, Role, PlayerStatus, NightPhase
-from lyingman.roles import RoleType, Camp, WOLF_ROLE_TYPES
+from lying_man.game_state import GameState, Player, Role, PlayerStatus, NightPhase
+from lying_man.roles import RoleType, Camp, WOLF_ROLE_TYPES
 
 
 @pytest.fixture

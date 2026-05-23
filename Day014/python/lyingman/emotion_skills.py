@@ -33,6 +33,45 @@ SPEECH_STYLES = {
     },
 }
 
+# 角色专属发言模板（增加差异化）
+ROLE_SPEECH_TEMPLATES = {
+    "预言家": {
+        "opening": ["我认为", "我觉得", "各位听我说"],
+        "pattern": "confident",
+        "length": (40, 80),
+    },
+    "女巫": {
+        "opening": ["我观察到", "根据情况", "综合判断"],
+        "pattern": "cautious",
+        "length": (30, 60),
+    },
+    "守卫": {
+        "opening": ["从逻辑上", "综合分析", "我的看法是"],
+        "pattern": "protective",
+        "length": (35, 70),
+    },
+    "猎人": {
+        "opening": ["我直接说", "废话不多说", "我的态度是"],
+        "pattern": "aggressive",
+        "length": (25, 50),
+    },
+    "狼人": {
+        "opening": ["我觉得", "从发言来看", "分析一下"],
+        "pattern": "camouflage",
+        "length": (40, 80),
+    },
+    "平民": {
+        "opening": ["感觉", "好像", "我认为"],
+        "pattern": "neutral",
+        "length": (30, 55),
+    },
+    "白痴": {
+        "opening": ["大家冷静", "别急", "让我想想"],
+        "pattern": "peaceful",
+        "length": (35, 65),
+    },
+}
+
 # 情绪类型
 EMOTIONS = {
     "joy": "开心",
@@ -147,7 +186,9 @@ class EmotionSystem:
         """根据情绪调整发言"""
         # 清理 LLM 响应中的 think 标签
         base_speech = re.sub(r'<think>.*?</think>', '', base_speech, flags=re.DOTALL).strip()
-        base_speech = re.sub(r'</?think>', '', base_speech).strip()
+        # 清理Qwen模型的think标签
+        base_speech = re.sub(r'<think>.*?</think>', '', base_speech, flags=re.DOTALL).strip()
+        base_speech = re.sub(r'<\|im_end\|>', '', base_speech).strip()
 
         if emotion:
             self.update_emotion(emotion, 0.2)

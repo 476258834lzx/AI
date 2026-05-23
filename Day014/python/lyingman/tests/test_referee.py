@@ -1,8 +1,8 @@
 """referee模块测试"""
 import pytest
-from lyingman.referee import Referee, ROLE_CONFIGS, SPECIAL_WOLF_POOL, NEUTRAL_ROLE_POOL
-from lyingman.game_state import GameState, Player, Role, PlayerStatus
-from lyingman.roles import RoleType, Camp
+from lying_man.referee import Referee, ROLE_CONFIGS, SPECIAL_WOLF_POOL, NEUTRAL_ROLE_POOL
+from lying_man.game_state import GameState, Player, Role, PlayerStatus
+from lying_man.roles import RoleType, Camp
 
 
 class TestRefereeInitialization:

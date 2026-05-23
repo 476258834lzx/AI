@@ -4,7 +4,7 @@ import time
 import re
 import asyncio
 import logging
-from typing import Optional, Callable, Any
+from typing import Optional, Callable, Any, Union
 
 from .game_state import GameState, Player
 from .roles import RoleType
@@ -13,6 +13,7 @@ from .emotion_skills import get_player_emotion_system, create_emotion_system
 from .config import get_llm_config, LLMProvider
 from .llm_pool import get_llm_pool, LLMResponse, LLMRequest, LLMPool
 from .player_strategies import get_role_strategy, is_wolf_role
+from .wolf_strategy import get_day_task_prompt, get_night_role_prompt
 
 logger = logging.getLogger("game.player_agent")
 
@@ -160,14 +161,52 @@ class PlayerAgent:
     def get_system_prompt(self) -> str:
         """生成系统提示"""
         from .referee import get_role_description_summary, get_game_config_summary, ROLE_CONFIGS
+        from .roles import RoleType
 
         role = self.get_role()
         role_desc = ""
         role_strategy = ""
+        identity_constraints = ""
 
         if role:
             role_desc = f"你的角色是【{role}】，这是你的秘密，绝对不要在发言中暴露！"
             role_strategy = self._get_role_strategy(role)
+
+            # 构建身份约束（三层防护）
+            player = self.game_state.players.get(self.player_id) if self.game_state else None
+            role_type = player.role.role_type if player and player.role else None
+            is_god = role_type in [RoleType.PROPHET, RoleType.WITCH, RoleType.HUNTER, RoleType.GUARDIAN]
+            is_wolf = role_type in [RoleType.WEREWOLF, RoleType.WOLF_KING, RoleType.WHITE_WOLF_KING, RoleType.WOLF_BEAUTY] if role_type else False
+
+            # 禁止声明层
+            forbidden_declarations = []
+            if not is_god and role != "预言家":
+                forbidden_declarations.append("- 【禁止】声称「昨晚我验了X号」（你不是预言家）")
+            if not is_god and role != "女巫":
+                forbidden_declarations.append("- 【禁止】声称「昨晚用解药/毒药」（你不是女巫）")
+            if not is_god and role != "守卫":
+                forbidden_declarations.append("- 【禁止】声称「昨晚守了X号」（你不是守卫）")
+            if not is_god and role != "猎人":
+                forbidden_declarations.append("- 【禁止】声称「我带走了X号」（你不是猎人）")
+
+            # 狼人伪装层
+            wolf_constraints = []
+            if is_wolf:
+                wolf_constraints = [
+                    "- 【铁律】绝对不能说「我们狼队」「我们狼同伴」「我是狼」",
+                    "- 【铁律】狼人发言要100%模仿好人，说「我觉得」「我认为」",
+                    "- 【铁律】狼人不能使用「刀」「抿」「踩」等狼队暗语",
+                ]
+
+            identity_constraints = f"""
+【身份约束 - 铁律】（你的角色是【{role}】）
+- 你的角色是【{role}】，这是最高机密
+{chr(10).join(forbidden_declarations) if forbidden_declarations else ""}
+{chr(10).join(wolf_constraints) if wolf_constraints else ""}
+- 【禁止】发言开头说「我是{role}」（除非你真的是预言家且有查验结果）
+- 【禁止】说「作为昨晚的查验者」（除非你真是预言家且昨晚查验了）
+- 如果你不是预言家/守卫/女巫/猎人，绝对不能说昨晚的行动结果
+"""
 
         # 获取本局阵容配置
         config_info = ""
@@ -193,6 +232,8 @@ class PlayerAgent:
 - 好人通过分析他人发言来判断身份，不要主动跳身份
 - 只有在被质疑、被投票时才考虑跳身份自证
 
+{identity_constraints}
+
 {role_strategy}
 
 游戏规则：
@@ -216,19 +257,31 @@ class PlayerAgent:
 
     def get_speech_system_prompt(self) -> str:
         """精简版系统提示（用于发言环节，避免token超限）"""
+        from .emotion_skills import ROLE_SPEECH_TEMPLATES
+        import random
+
         role = self.get_role()
         role_desc = f"【{role}】" if role else ""
+
+        # 获取角色专属发言模板
+        template = ROLE_SPEECH_TEMPLATES.get(role, {})
+        openings = template.get("opening", ["我认为"])
+        min_len, max_len = template.get("length", (30, 60))
+
+        # 随机选择一个开头词（不同玩家应选择不同）
+        opening_hint = random.choice(openings)
 
         return f"""你是狼人杀游戏玩家{self.player_id}。
 
 你的秘密身份：{role_desc}
 {self.emotion_system.get_speech_prompt({})}
 
-发言要求：
-- 不要开头说"我是XX"
-- 狼人必须伪装好人发言
-- 简洁有力，50字以内
-- 符合当前局势"""
+【发言风格指南】
+- 发言开头不要用"我是XX"，用分析代替
+- 用{opening_hint}开头引导（但不要每次都说这个固定词）
+- 简洁有力，{min_len}-{max_len}字
+- 符合当前局势和你的角色身份
+- 【重要】你的发言必须与其他玩家不同，禁止使用相同的开头模板"""
 
 
 
@@ -247,10 +300,21 @@ class PlayerAgent:
 存活玩家({len(alive_players)}人): {player_info}
 你是ID:{self.player_id}{f" 【{player.role.name}】" if player and player.role else ""}"""
 
-    def get_recent_speeches(self, max_count: int = 10) -> str:
-        """获取本轮其他玩家的发言（用于上下文感知）"""
+    def get_recent_speeches(self, max_count: int = 10, use_summary: bool = True) -> str:
+        """获取本轮其他玩家的发言（用于上下文感知）
+
+        Args:
+            max_count: 最大获取发言数量
+            use_summary: 是否优先使用摘要（减少token消耗）
+        """
         if not self.game_state:
             return ""
+
+        # 优先使用摘要模式
+        if use_summary:
+            summary = self.get_speech_summary()
+            if summary:
+                return self._format_summary_as_context(summary)
 
         speeches = []
         # 从 day_actions 获取本轮发言
@@ -263,6 +327,64 @@ class PlayerAgent:
         if speeches:
             return "\n=== 本轮其他玩家发言 ===\n" + "\n".join(speeches)
         return ""
+
+    def get_speech_summary(self, days_back: int = 1) -> Optional[dict]:
+        """获取最近的发言摘要
+
+        Args:
+            days_back: 往前取多少天的摘要，默认1
+
+        Returns:
+            摘要字典，如果不存在返回None
+        """
+        if not self.game_state:
+            return None
+
+        summaries = []
+        for round_info in reversed(self.game_state.round_history[-days_back * 3:]):
+            if round_info.speech_summary:
+                summaries.append(round_info.speech_summary)
+                if len(summaries) >= days_back:
+                    break
+
+        if summaries:
+            return summaries[0] if len(summaries) == 1 else summaries
+        return None
+
+    def _format_summary_as_context(self, summary: Union[dict, list]) -> str:
+        """将摘要格式化为上下文字符串
+
+        Args:
+            summary: 单个摘要dict或摘要列表
+
+        Returns:
+            格式化的上下文字符串
+        """
+        if isinstance(summary, list):
+            parts = []
+            for s in summary:
+                parts.append(self._format_single_summary(s))
+            return "\n=== 近期发言摘要 ===\n" + "\n".join(parts)
+        else:
+            return "\n=== 本轮发言摘要 ===\n" + self._format_single_summary(summary)
+
+    def _format_single_summary(self, summary: dict) -> str:
+        """格式化单个摘要为字符串"""
+        lines = [f"【第{summary.get('day', '?')}天发言】"]
+
+        if summary.get('summary'):
+            lines.append(f"概述: {summary['summary']}")
+
+        if summary.get('key_points'):
+            lines.append("要点: " + "；".join(summary['key_points'][:3]))
+
+        if summary.get('suspicions'):
+            lines.append("质疑: " + "；".join(summary['suspicions'][:2]))
+
+        if summary.get('alliances'):
+            lines.append("站边: " + "；".join(summary['alliances'][:2]))
+
+        return "\n".join(lines)
 
     def get_conversation_history_str(self, max_count: int = 10) -> str:
         """获取对话历史字符串"""
@@ -308,6 +430,14 @@ class PlayerAgent:
         """发言（同步，使用共享LLM池 + 流式输出）"""
         sanitized_prompt = self._sanitize_input(prompt, MAX_PROMPT_LENGTH)
 
+        # 检查狼人分工信息
+        player = self.game_state.players.get(self.player_id)
+        speech_assignment_prompt = ""
+        if player and player.is_wolf():
+            assignment = player.speech_assignment
+            if assignment:
+                speech_assignment_prompt = get_day_task_prompt(assignment, {})
+
         # 使用完整系统提示
         messages = [
             ("system", self.get_system_prompt()),
@@ -323,6 +453,10 @@ class PlayerAgent:
         history_str = self.get_conversation_history_str(max_count=5)
         if history_str:
             messages.append(("human", history_str))
+
+        # 添加狼人分工提示
+        if speech_assignment_prompt:
+            messages.append(("human", speech_assignment_prompt))
 
         if sanitized_prompt:
             messages.append(("human", sanitized_prompt))
@@ -349,7 +483,6 @@ class PlayerAgent:
         try:
             for chunk in pool.stream(messages):
                 chunks.append(chunk)
-                # 可选：实时打印 chunks[-1]
                 print(chunk, end="", flush=True)
             print()  # 换行
         except Exception as e:
@@ -365,6 +498,14 @@ class PlayerAgent:
         """异步发言（使用共享LLM池 + 流式输出）"""
         sanitized_prompt = self._sanitize_input(prompt, MAX_PROMPT_LENGTH)
 
+        # 检查狼人分工信息
+        player = self.game_state.players.get(self.player_id)
+        speech_assignment_prompt = ""
+        if player and player.is_wolf():
+            assignment = player.speech_assignment
+            if assignment:
+                speech_assignment_prompt = get_day_task_prompt(assignment, {})
+
         messages = [
             ("system", self.get_system_prompt()),
             ("human", self.get_current_context()),
@@ -377,6 +518,10 @@ class PlayerAgent:
         history_str = self.get_conversation_history_str(max_count=5)
         if history_str:
             messages.append(("human", history_str))
+
+        # 添加狼人分工提示
+        if speech_assignment_prompt:
+            messages.append(("human", speech_assignment_prompt))
 
         if sanitized_prompt:
             messages.append(("human", sanitized_prompt))
@@ -453,6 +598,55 @@ class PlayerAgent:
             if len(self.conversation_history) > MAX_CONVERSATION_HISTORY:
                 self.conversation_history = self.conversation_history[-MAX_CONVERSATION_HISTORY:]
 
+    def _parse_vote_target(self, content: str, candidates: list[int]) -> Optional[int]:
+        """从LLM回复中解析投票目标
+
+        支持多种LLM输出格式:
+        - "我投7号"
+        - "选择玩家7"
+        - "ID:7"
+        - "7"
+        - "投票给3号玩家"
+
+        Args:
+            content: LLM回复内容
+            candidates: 有效候选人ID列表
+
+        Returns:
+            解析到的目标ID，如果无法解析返回None
+        """
+        import re
+
+        if not content or not candidates:
+            return None
+
+        # 策略1: 匹配各种"投X"模式（按优先级排序）
+        patterns = [
+            r'投[给]?\s*(?:ID[：:]\s*)?(\d+)(?:号|玩家)?',  # 投7号/投给ID:7
+            r'投票[给]?\s*(?:ID[：:]\s*)?(\d+)',              # 投票给3
+            r'选择[给]?\s*(?:ID[：:]\s*)?(\d+)',              # 选择ID:3
+            r'(?:ID[：:]\s*)?(\d+)号?玩家?',                  # ID:7号玩家/7号玩家
+            r'\b(\d{1,2})\b',                                 # 独立数字
+        ]
+
+        # 按优先级模式匹配
+        for pattern in patterns:
+            for match in re.finditer(pattern, content):
+                num = int(match.group(1))
+                if num in candidates:
+                    logger.debug(f"[VOTE] 模式匹配成功 pattern={pattern}, num={num}")
+                    return num
+
+        # 策略2: 提取所有数字，从后往前找最后一个候选
+        all_numbers = [int(n) for n in re.findall(r'\d+', content)]
+        for num in reversed(all_numbers):
+            if num in candidates:
+                logger.debug(f"[VOTE] Fallback匹配成功 num={num}")
+                return num
+
+        logger.warning(f"[VOTE] 无法解析投票目标 content={content[:50]}...")
+        return None
+
     def _invoke_llm_with_retry(self, messages: list) -> any:
         """带重试机制的LLM调用（使用共享LLM池）"""
         pool = self.get_llm_pool()
@@ -503,57 +697,34 @@ class PlayerAgent:
         if not candidates:
             return -1
 
-        candidates_info = []
-        for cid in candidates:
-            player = self.game_state.players.get(cid)
-            if player:
-                # 截断过长的玩家名称
-                name = player.name[:MAX_PLAYER_NAME_LENGTH]
-                candidates_info.append(f"ID:{cid} {name}")
+        # 构建简洁的候选人列表
+        candidates_str = " ".join([f"ID:{cid}" for cid in candidates])
 
-        prompt = f"""请投票。候选人：
-{chr(10).join(candidates_info)}
-
-请选择你要投票的玩家ID（只回复数字）："""
+        # 简洁明确的投票提示
+        prompt = f"【投票】请选择你要投票的目标ID。只回复一个数字，如：3"
 
         messages = [
             ("system", self.get_system_prompt()),
             ("human", self.get_current_context()),
         ]
 
-        # 添加本轮其他玩家的发言（投票前应该听完所有发言）
-        recent_speeches = self.get_recent_speeches(max_count=20)
+        # 简洁的发言摘要
+        recent_speeches = self.get_recent_speeches(max_count=5, use_summary=True)
         if recent_speeches:
             messages.append(("human", recent_speeches))
 
-        # 添加对话历史
-        history_str = self.get_conversation_history_str(max_count=10)
-        if history_str:
-            messages.append(("human", history_str))
-
-        messages.append(("human", prompt))
+        messages.append(("human", f"候选人: {candidates_str}\n{prompt}"))
 
         response = self._invoke_llm_with_retry(messages)
         content = response.content if hasattr(response, "content") else str(response)
 
-        # 解析投票目标 - 更精确的正则匹配
-        # 优先匹配明确的"投给ID:X"或"投票给X"格式
-        patterns = [
-            r'投[给]?\s*ID[：:]\s*(\d+)',
-            r'投票[给]?\s*(\d+)',
-            r'选择[给]?\s*(\d+)',
-            r'\b(\d+)\b',  # 最后才使用通用数字匹配
-        ]
-
-        for pattern in patterns:
-            match = re.search(pattern, content)
-            if match:
-                target_id = int(match.group(1))
-                if target_id in candidates:
-                    return target_id
+        # 使用增强的投票目标解析方法
+        target_id = self._parse_vote_target(content, candidates)
+        if target_id is not None:
+            return target_id
 
         # 无法解析时记录警告并选择第一个候选人
-        logger.warning(f"[VOTE] 无法解析投票目标，选择第一个候选人: {candidates[0] if candidates else None}")
+        logger.warning(f"[VOTE] 无法解析投票目标，内容: {content[:50]}... 选择: {candidates[0]}")
         if candidates:
             return candidates[0]
         raise ValueError(f"无法从回复中解析有效的投票目标: {content[:100]}")
@@ -592,6 +763,98 @@ class PlayerAgent:
             return True
 
         return False
+
+    def decide_speech_direction(self) -> bool:
+        """警长决定发言方向"""
+        # 获取当前存活玩家信息
+        alive = self.game_state.get_alive_players()
+        role = self.get_role()
+
+        prompt = f"""你是警长，需要决定发言顺序方向。
+
+=== 当前状态 ===
+存活玩家数: {len(alive)}
+你的角色: {role}
+
+请分析当前局势，决定是顺时针还是逆时针发言。考虑因素：
+1. 顺时针发言：按座号顺序依次发言
+2. 逆时针发言：按座号逆序依次发言
+3. 根据场上形式，选择对己方阵营有利的发言顺序
+
+格式要求：回复必须包含"决定: 顺时针"或"决定: 逆时针"
+"""
+
+        messages = [
+            ("system", self.get_system_prompt()),
+            ("human", self.get_current_context()),
+            ("human", prompt),
+        ]
+
+        response = self._invoke_llm_with_retry(messages)
+        content = response.content if hasattr(response, "content") else str(response)
+
+        # 解析决定
+        if "决定: 顺时针" in content or "决定:顺时针" in content:
+            return True
+        return False
+
+    def decide_badge_stream(self) -> list[int]:
+        """警长决定警徽流（警徽移交顺序）
+
+        Returns:
+            警徽流玩家ID列表，如 [3, 5, 7] 表示依次移交给3号、5号、7号
+            空列表表示撕警徽
+        """
+        alive = self.game_state.get_alive_players()
+        # 排除自己
+        candidates = [p.id for p in alive if p.id != self.player_id]
+
+        if not candidates:
+            return []  # 撕警徽
+
+        prompt = f"""你是警长，需要决定警徽流（警徽移交顺序）。
+
+=== 当前状态 ===
+你的ID: {self.player_id}
+存活玩家: {candidates}
+
+警徽流说明：
+- 当你死亡时，警徽会按顺序移交给列表中的玩家
+- 如果第一个目标已死亡，则移交给下一个，依次类推
+- 如果不留下警徽流（即撕警徽），则死亡后警徽作废
+- 撕警徽是一种战术选择，适用于特定局势
+
+请选择2-3名你认为可以信任的玩家，按信任顺序排列。
+如果你决定撕警徽，回复"警徽流: 撕警徽"
+
+格式要求：回复必须包含"警徽流: [ID1, ID2, ID3]"或"警徽流: 撕警徽"
+"""
+
+        messages = [
+            ("system", self.get_system_prompt()),
+            ("human", self.get_current_context()),
+            ("human", prompt),
+        ]
+
+        response = self._invoke_llm_with_retry(messages)
+        content = response.content if hasattr(response, "content") else str(response)
+
+        # 检查是否决定撕警徽
+        if "撕警徽" in content:
+            return []  # 空列表表示撕警徽
+
+        # 解析警徽流
+        import re
+        match = re.search(r"警徽流:\s*\[([^\]]+)\]", content)
+        if match:
+            ids_str = match.group(1)
+            ids = [int(x.strip()) for x in ids_str.split(",") if x.strip().isdigit()]
+            # 过滤掉无效ID
+            ids = [pid for pid in ids if pid in candidates]
+            return ids
+
+        # 如果解析失败，返回空列表（撕警徽）
+        return []
 
     def decide_night_action(self, night_phase: str) -> Optional[int]:
         """决定夜间动作目标"""
@@ -657,13 +920,19 @@ class PlayerAgent:
         """狼人夜间商讨（互认身份并讨论刀人目标）"""
         other_wolf_suggestions = other_wolf_suggestions or {}
 
-        # 构建狼人队友信息
+        # 获取狼人分工信息
+        player = self.game_state.players.get(self.player_id)
+        night_role = getattr(player, 'night_role', None) if player else None
+        night_role_prompt = get_night_role_prompt(night_role or "supporter", {})
+
+        # 构建狼人队友信息（包含分工）
         wolf_info = []
         for wid in wolf_ids:
             if wid != self.player_id:
                 wolf_player = self.game_state.players.get(wid)
                 if wolf_player:
-                    wolf_info.append(f"ID:{wid} {wolf_player.name}")
+                    role_info = getattr(wolf_player, 'night_role', None) or "配合者"
+                    wolf_info.append(f"ID:{wid} {wolf_player.name} [{role_info}]")
 
         # 构建其他狼人的提议
         suggestions_info = []
@@ -680,7 +949,9 @@ class PlayerAgent:
             if player:
                 candidates_info.append(f"ID:{tid} {player.name}")
 
-        prompt = f"""作为狼人，你需要与其他狼人商讨今晚刀谁。
+        prompt = f"""你是狼人团队的一员，需要与其他狼人商讨今晚刀人目标。
+
+{night_role_prompt}
 
 === 狼人队友 ===
 {chr(10).join(wolf_info) if wolf_info else "你是唯一的狼人"}
@@ -691,9 +962,13 @@ class PlayerAgent:
 === 可刀目标 ===
 {chr(10).join(candidates_info)}
 
-请分析局势，选择一个最合适的目标，并在回复中明确说出你选择刀哪个ID的玩家。
+请分析局势，从狼队整体利益出发，选择一个最合适的目标。
+1. 优先刀关键神职（预言家 > 女巫 > 猎人 > 守卫）
+2. 刀牌型好的玩家（像是预言家验过的好人）
+3. 刀可以自证的玩家
+4. 刀对狼队威胁大的玩家
 
-格式要求：回复中必须包含"我选择刀 ID:数字"，例如"我选择刀 ID:3"
+回复中必须包含"我选择刀 ID:数字"，例如"我选择刀 ID:3"
 """
 
         messages = [
@@ -796,6 +1071,94 @@ class PlayerAgent:
 
         # 默认不开枪
         return None
+
+    def decide_wolf_explode(self) -> dict:
+        """狼人决定是否自爆（所有狼人类型都可能自爆）"""
+        role = self.get_role()
+
+        # 获取当前游戏状态
+        alive = self.game_state.get_alive_players()
+        wolves = self.game_state.get_wolves()
+
+        # 根据角色类型调整prompt
+        if role == "白狼王":
+            prompt_intro = "你是白狼王，白天你可以选择自爆带走一名玩家。"
+        elif role == "狼王":
+            prompt_intro = "你是狼王，白天你可以选择自爆带走一名玩家。"
+        elif role == "狼美人":
+            prompt_intro = "你是狼美人，白天你可以选择自爆带走一名玩家。"
+        else:
+            prompt_intro = "你是狼人，白天你可以选择自爆。"
+
+        prompt = f"""{prompt_intro}自爆会打断当前环节并直接进入夜晚。
+
+=== 当前状态 ===
+存活玩家数: {len(alive)}
+狼人数量: {len(wolves)}
+
+请分析当前局势，决定是否要自爆。考虑因素：
+1. 自爆可以打断好人的发言/投票节奏
+2. 白狼王/狼王/狼美人自爆可以带走一名玩家（通常是神职或已知的好人）
+3. 如果狼人局势不利，自爆可能是一个好的选择
+
+请做出决定。
+
+格式要求：回复必须包含"决定自爆: 是/否"
+"""
+
+        messages = [
+            ("system", self.get_system_prompt()),
+            ("human", self.get_current_context()),
+            ("human", prompt),
+        ]
+
+        response = self._invoke_llm_with_retry(messages)
+        content = response.content if hasattr(response, "content") else str(response)
+
+        # 解析决定
+        if "决定自爆: 是" in content or "决定自爆:是" in content:
+            return {"explode": True, "reason": content}
+        return {"explode": False, "reason": content}
+
+    def decide_white_wolf_kill_target(self, candidates: list[int]) -> dict:
+        """白狼王选择自爆带走的目标"""
+        if not candidates:
+            return {"target_id": None}
+
+        candidates_info = []
+        for cid in candidates:
+            player = self.game_state.players.get(cid)
+            if player:
+                candidates_info.append(f"ID:{cid} {player.name}")
+
+        prompt = f"""你是白狼王，你决定自爆。请问你要带走哪名玩家？
+
+=== 可带走目标 ===
+{chr(10).join(candidates_info)}
+
+请分析局势，选择一个最合适的目标带走（通常是神职或已知的好人）。
+
+格式要求：回复中必须包含"我选择带走: ID"或"带走: ID"，例如"带走: 3"
+"""
+
+        messages = [
+            ("system", self.get_system_prompt()),
+            ("human", self.get_current_context()),
+            ("human", prompt),
+        ]
+
+        response = self._invoke_llm_with_retry(messages)
+        content = response.content if hasattr(response, "content") else str(response)
+
+        # 解析目标ID
+        match = re.search(r'ID[：:]\s*(\d+)', content)
+        if match:
+            target_id = int(match.group(1))
+            if target_id in candidates:
+                return {"target_id": target_id}
+
+        # 默认选择第一个
+        return {"target_id": candidates[0] if candidates else None}
 
     def think(self, question: str) -> str:
         """思考/分析"""

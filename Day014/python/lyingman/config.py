@@ -8,6 +8,7 @@ class LLMProvider(Enum):
     VLLM = "vllm"
     OLLAMA = "ollama"
     SGLANG = "sglang"
+    OPENAI = "openai"
 
 
 LLM_CONFIG = {
@@ -59,6 +60,16 @@ def get_llm_config():
             "max_model_len": max_model_len,
             "streaming": True,
             "provider": "sglang",
+        }
+    elif provider == LLMProvider.OPENAI:
+        return {
+            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+            "base_url": os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+            "api_key": os.getenv("OPENAI_API_KEY", ""),
+            "temperature": LLM_CONFIG["temperature"],
+            "timeout": timeout,
+            "streaming": True,
+            "provider": "openai",
         }
     else:
         raise ValueError(f"Unknown provider: {provider}")

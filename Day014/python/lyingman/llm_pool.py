@@ -9,6 +9,8 @@ from enum import Enum
 import logging
 from concurrent.futures import ThreadPoolExecutor, Future
 
+from .config import LLMProvider
+
 logger = logging.getLogger("game.llm")
 
 try:
@@ -17,14 +19,6 @@ try:
     HAS_LANGCHAIN = True
 except ImportError:
     HAS_LANGCHAIN = False
-
-
-class LLMProvider(Enum):
-    """LLM提供者"""
-    VLLM = "vllm"
-    OLLAMA = "ollama"
-    SGLANG = "sglang"
-    OPENAI = "openai"
 
 
 @dataclass
@@ -110,7 +104,14 @@ class LLMPool:
         self.connections: List[LLMConnection] = []
         self.available_connections: Queue = Queue()
         self.semaphore = threading.Semaphore(max_concurrent_per_client)
+        # 修复: 添加异步信号量实现真正的并行
+        self._async_semaphore: Optional[asyncio.Semaphore] = None
         self._init_pool()
+
+    def _ensure_async_semaphore(self):
+        """确保异步信号量已初始化"""
+        if self._async_semaphore is None:
+            self._async_semaphore = asyncio.Semaphore(self.max_concurrent)
 
     def _get_default_config(self) -> LLMConfig:
         """获取默认配置"""
@@ -212,26 +213,24 @@ class LLMPool:
         }
 
     async def batch_inference(self, requests: List[tuple]) -> Dict[int, LLMResponse]:
-        """批量推理 - player_agent兼容接口"""
-        results = {}
-        tasks = []
+        """批量推理 - 真正的并行调用"""
+        self._ensure_async_semaphore()
 
-        for player_id, messages in requests:
-            task = asyncio.create_task(self._async_invoke(player_id, messages))
-            tasks.append(task)
+        async def bounded_invoke(player_id: int, messages: List[Dict]) -> tuple:
+            async with self._async_semaphore:  # 使用异步信号量控制并发
+                result = await self._async_invoke(player_id, messages)
+                return player_id, result
 
+        tasks = [bounded_invoke(pid, msgs) for pid, msgs in requests]
         completed = await asyncio.gather(*tasks, return_exceptions=True)
 
-        for i, result in enumerate(completed):
-            player_id = requests[i][0]
-            if isinstance(result, Exception):
-                results[player_id] = LLMResponse(
-                    request_id=str(player_id),
-                    success=False,
-                    error=str(result),
-                )
+        results = {}
+        for item in completed:
+            if isinstance(item, Exception):
+                results[0] = LLMResponse(request_id="0", success=False, error=str(item))
             else:
-                results[player_id] = result
+                player_id, response = item
+                results[player_id] = response
 
         return results
 
@@ -255,8 +254,12 @@ class LLMPool:
         yield from self.stream(messages)
 
     async def _async_invoke(self, player_id: int, messages: List[Dict]) -> LLMResponse:
-        """异步调用"""
-        return await asyncio.get_event_loop().run_in_executor(
+        """异步调用 - 修复: 使用新事件循环避免弃用警告"""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+        return await loop.run_in_executor(
             None, self._sync_invoke, player_id, messages
         )
 
@@ -284,6 +287,7 @@ class LLMPool:
                 if HAS_LANGCHAIN:
                     from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
                     langchain_messages = []
+                    prompt_parts = []
 
                     # 处理不同的消息格式
                     for msg in messages:
@@ -298,6 +302,7 @@ class LLMPool:
                         else:
                             continue
 
+                        prompt_parts.append(content)
                         if role == "system":
                             langchain_messages.append(SystemMessage(content=content))
                         elif role in ("ai", "assistant"):
@@ -305,13 +310,22 @@ class LLMPool:
                         else:
                             langchain_messages.append(HumanMessage(content=content))
 
+                    # 拼接prompt文本用于token计算
+                    prompt_text = "\n".join(prompt_parts)
+
                     response = conn.client.invoke(langchain_messages)
                     content = response.content if hasattr(response, "content") else str(response)
 
-                    # 估算token数量（简化计算）
-                    total_text = " ".join([getattr(m, "content", str(m)) for m in langchain_messages])
-                    prompt_tokens = len(total_text) // 4  # 粗略估算
-                    completion_tokens = len(content) // 4
+                    # Token计算
+                    try:
+                        import tiktoken
+                        enc = tiktoken.encoding_for_model("gpt-4")
+                        prompt_tokens = len(enc.encode(prompt_text))
+                        completion_tokens = len(enc.encode(content))
+                    except Exception:
+                        # 粗略估算（中英文混合文本约1字符=4token）
+                        prompt_tokens = len(prompt_text) // 4
+                        completion_tokens = len(content) // 4
 
                     success = True
                 else:
@@ -405,7 +419,7 @@ class LLMPool:
 
 def get_llm_pool(pool_size: int = 3, max_concurrent_per_client: int = 5) -> LLMPool:
     """获取LLM连接池实例"""
-    from lyingman.config import get_llm_config
+    from lying_man.config import get_llm_config
     config_dict = get_llm_config()
     config = LLMConfig(
         provider=LLMProvider(config_dict.get('provider', 'vllm')),

@@ -258,19 +258,122 @@ class God:
             self.game_state.round_history.append(self.current_round)
             self.current_round = None
 
-    def get_speech_order(self) -> list[int]:
-        """获取发言顺序（警长优先，其他随机）"""
+    def generate_speech_summary(self, llm_pool=None) -> dict:
+        """生成白天发言摘要
+
+        Args:
+            llm_pool: LLM连接池，用于调用LLM生成摘要
+
+        Returns:
+            包含摘要信息的字典
+        """
+        if not self.current_round:
+            return {}
+
+        # 收集所有白天发言
+        speeches = []
+        for action in self.current_round.actions:
+            if hasattr(action, 'content') and action.content:
+                speaker = self.game_state.players.get(action.speaker_id)
+                speaker_name = speaker.name if speaker else f"ID:{action.speaker_id}"
+                speeches.append(f"【{speaker_name}】: {action.content}")
+
+        if not speeches:
+            return {}
+
+        summary = {
+            "day": self.game_state.current_day,
+            "speaker_count": len(speeches),
+            "key_points": [],
+            "suspicions": [],
+            "alliances": [],
+        }
+
+        # 如果有LLM池，调用LLM生成结构化摘要
+        if llm_pool:
+            prompt = f"""你是狼人杀游戏的分析师。请总结以下发言，提取关键信息：
+
+=== 发言内容 ===
+{chr(10).join(speeches)}
+
+请按以下JSON格式返回摘要：
+{{
+    "key_points": ["要点1", "要点2", ...],  // 关键论点
+    "suspicions": ["玩家X被质疑原因", ...],  // 疑似狼人标记
+    "alliances": ["玩家X和玩家Y站边", ...],  // 站边关系
+    "summary": "一句话总结本轮发言"  // 整体概述
+}}
+
+只返回JSON，不要其他内容。"""
+
+            try:
+                messages = [("system", "你是一个狼人杀游戏的分析师，擅长总结发言要点。"), ("human", prompt)]
+                response = llm_pool.invoke(messages)
+                if response.success and response.content:
+                    import json
+                    import re
+                    # 提取JSON
+                    json_match = re.search(r'\{.*\}', response.content, re.DOTALL)
+                    if json_match:
+                        llm_summary = json.loads(json_match.group())
+                        summary.update(llm_summary)
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).warning(f"LLM生成摘要失败: {e}")
+
+        # 存储到当前回合
+        self.current_round.speech_summary = summary
+        return summary
+
+    def get_speech_order(self, clockwise: Optional[bool] = None) -> list[int]:
+        """获取发言顺序（按座标顺时针/逆时针发言）
+
+        Args:
+            clockwise: True=顺时针, False=逆时针, None=随机决定
+
+        Returns:
+            玩家ID列表，按发言顺序排列
+        """
         alive_players = self.game_state.get_alive_players()
 
         if not alive_players:
             return []
 
+        # 按ID排序获取所有存活玩家（模拟座标顺序）
+        sorted_players = sorted(alive_players, key=lambda p: p.id)
+
+        # 如果没有指定方向，随机决定
+        if clockwise is None:
+            import random
+            clockwise = random.choice([True, False])
+
         sheriff = self.game_state.sheriff_id
         if sheriff and any(p.id == sheriff for p in alive_players):
+            # 有警长：警长第一个发言
             order = [sheriff]
-            order.extend(p.id for p in alive_players if p.id != sheriff)
+            # 找到警长在座标中的位置
+            sheriff_index = next(i for i, p in enumerate(sorted_players) if p.id == sheriff)
+            # 从警长的下一个位置开始，按顺时针/逆时针排列
+            n = len(sorted_players)
+            indices = []
+            for i in range(1, n):  # 跳过警长自己
+                if clockwise:
+                    idx = (sheriff_index + i) % n
+                else:
+                    idx = (sheriff_index - i) % n
+                indices.append(idx)
+            # 添加其他玩家的ID
+            order.extend(sorted_players[idx].id for idx in indices)
         else:
-            order = [p.id for p in alive_players]
+            # 无警长：从1号位开始，按顺时针/逆时针发言
+            # 假设ID 0就是1号位
+            sorted_ids = [p.id for p in sorted_players]
+            if clockwise:
+                # 顺时针：从当前位置开始
+                order = sorted_ids
+            else:
+                # 逆时针：反转顺序
+                order = list(reversed(sorted_ids))
 
         return order
 

@@ -11,6 +11,10 @@ from .god import God
 from .player_agent import PlayerAgent, HumanPlayerAgent
 from .roles import RoleType, WOLF_ROLE_TYPES
 from .event_system import EventType, emit
+from .async_speech import AsyncSpeechManager, get_async_speech_manager
+from .wolf_listener import WolfListener, WolfListenerPool, get_wolf_listener_pool
+from .wolf_strategy import assign_wolf_strategy, get_day_task_prompt, get_night_role_prompt
+from .emotion_skills import get_player_emotion_system
 
 logger = logging.getLogger("game.graph")
 
@@ -44,6 +48,7 @@ class WerewolfGraph:
         workflow.add_node("god_start_day", self.node_god_start_day)
         workflow.add_node("sheriff_election_check", self.node_sheriff_election_check)
         workflow.add_node("sheriff_election", self.node_sheriff_election)
+        workflow.add_node("announce_deaths", self.node_announce_deaths)
         workflow.add_node("day_speech", self.node_day_speech)
         workflow.add_node("day_vote", self.node_day_vote)
         workflow.add_node("wolf_day_explode", self.node_wolf_day_explode)
@@ -89,11 +94,13 @@ class WerewolfGraph:
             self.check_sheriff_election,
             {
                 "election": "sheriff_election",
-                "skip": "day_speech",
+                "skip": "announce_deaths",
             }
         )
 
-        workflow.add_edge("sheriff_election", "day_speech")
+        # 警长竞选后宣布死亡信息
+        workflow.add_edge("sheriff_election", "announce_deaths")
+        workflow.add_edge("announce_deaths", "day_speech")
 
         # 发言后狼人自爆检查
         workflow.add_conditional_edges(
@@ -205,17 +212,24 @@ class WerewolfGraph:
         return "skip"
 
     def check_wolf_explode_during_speech(self, state: GameGraphState) -> str:
-        """检查发言期间是否有狼人自爆"""
-        # 检查是否有存活的狼人（除恶灵骑士外）
+        """检查发言期间是否有狼人决定自爆（所有狼人类型都可能自爆）"""
+        # 所有狼人类型都可能自爆
         for pid, player in state["game_state"].players.items():
             if player.is_alive() and player.role and player.role.role_type in WOLF_ROLE_TYPES:
+                # 排除恶灵骑士（不能自爆）
+                if player.role.role_type == RoleType.EVIL_KNIGHT:
+                    continue
                 return "explode"
         return "continue"
 
     def check_wolf_explode_during_vote(self, state: GameGraphState) -> str:
-        """检查投票期间是否有狼人自爆"""
+        """检查投票期间是否有狼人决定自爆（所有狼人类型都可能自爆）"""
+        # 所有狼人类型都可能自爆
         for pid, player in state["game_state"].players.items():
             if player.is_alive() and player.role and player.role.role_type in WOLF_ROLE_TYPES:
+                # 排除恶灵骑士（不能自爆）
+                if player.role.role_type == RoleType.EVIL_KNIGHT:
+                    continue
                 return "explode"
         return "continue"
 
@@ -258,7 +272,6 @@ class WerewolfGraph:
         state["messages"] = ["游戏初始化完成"]
 
         # 发布游戏开始事件
-        emit(EventType.GAME_START, source_id=-1, data={"player_count": self.player_count})
 
         return state
 
@@ -326,13 +339,35 @@ class WerewolfGraph:
         state["messages"].append(f"第{game_state.current_day}天白天开始")
 
         # 发布白天开始事件
-        emit(EventType.DAY_START, source_id=-1, data={"day": game_state.current_day, "alive_players": len(game_state.get_alive_players())})
 
         return state
 
     def node_sheriff_election_check(self, state: GameGraphState) -> GameGraphState:
         """警长竞选检查节点（只是标记，实际竞选在node_sheriff_election中）"""
         state["current_phase"] = "sheriff_check"
+        return state
+
+    def node_announce_deaths(self, state: GameGraphState) -> GameGraphState:
+        """宣布昨夜死亡信息（在警长竞选环节之后）"""
+        game_state = state["game_state"]
+
+        # 从上一轮（夜晚）获取死亡信息
+        if game_state.round_history:
+            last_round = game_state.round_history[-1]
+            if last_round.deaths:
+                death_names = []
+                for pid in last_round.deaths:
+                    player = game_state.players.get(pid)
+                    if player:
+                        death_names.append(player.name)
+                if death_names:
+                    state["messages"].append(f"昨夜死亡: {', '.join(death_names)}")
+            else:
+                state["messages"].append("昨夜是平安夜")
+        else:
+            state["messages"].append("昨夜是平安夜")
+
+        state["current_phase"] = "announce_deaths_end"
         return state
 
     def node_sheriff_election(self, state: GameGraphState) -> GameGraphState:
@@ -376,7 +411,24 @@ class WerewolfGraph:
             if len(winners) == 1:
                 game_state.sheriff_id = winners[0]
                 player = game_state.players[winners[0]]
+                player.is_sheriff = True  # 设置警长属性，使1.5票生效
+                game_state.badge_holder_id = winners[0]  # 设置警徽持有者
                 state["messages"].append(f"{player.name}当选警长")
+
+                # 警长决定发言方向
+                agent = players.get(winners[0])
+                if agent:
+                    clockwise = agent.decide_speech_direction()
+                    game_state.day_state.speech_clockwise = clockwise
+                    direction = "顺时针" if clockwise else "逆时针"
+                    state["messages"].append(f"警长{player.name}选择{direction}发言")
+
+                    # 警长决定警徽流
+                    badge_stream = agent.decide_badge_stream()
+                    if badge_stream:
+                        game_state.day_state.badge_stream_ids = badge_stream
+                        stream_names = [game_state.players[pid].name for pid in badge_stream if pid in game_state.players]
+                        state["messages"].append(f"警长{player.name}留下警徽流: {stream_names}")
             else:
                 state["messages"].append("警长竞选平票")
 
@@ -393,7 +445,8 @@ class WerewolfGraph:
 
         god.start_new_round(RoundPhase.DAY_SPEECH)
 
-        speech_order = god.get_speech_order()
+        # 使用警长决定的发言方向
+        speech_order = god.get_speech_order(clockwise=game_state.day_state.speech_clockwise)
 
         if not speech_order:
             state["messages"].append("【发言环节】无存活玩家发言")
@@ -401,6 +454,14 @@ class WerewolfGraph:
             return state
 
         state["messages"].append(f"【发言环节】{len(speech_order)}名存活玩家开始发言")
+
+        # 初始化异步发言管理器
+        speech_manager = get_async_speech_manager()
+
+        # 获取狼人监听器池
+        wolf_pool = get_wolf_listener_pool()
+        alive_wolves = [pid for pid, p in game_state.players.items()
+                       if p.is_alive() and p.role and p.role.role_type in WOLF_ROLE_TYPES]
 
         for idx, pid in enumerate(speech_order):
             agent = players.get(pid)
@@ -412,6 +473,12 @@ class WerewolfGraph:
             if not player or not player.is_alive():
                 logger.warning(f"[SPEECH] 玩家 {pid} 不存在或已死亡，跳过")
                 continue
+
+            # 为狼人启动监听器
+            for wolf_id in alive_wolves:
+                listener = wolf_pool.create_listener(wolf_id)
+                # 同步启动监听（同步版本供graph.py使用）
+                listener.start_listening_sync(pid)
 
             # 发言序号使用实际索引 + 1
             prompt = f"你是第{idx + 1}个发言（共{len(speech_order)}人）"
@@ -426,13 +493,37 @@ class WerewolfGraph:
                 if "speech" in result:
                     agent._add_to_history("ai", result["speech"])
 
+            # 发布发言事件
+            emit(EventType.SPEECH_COMPLETE, source_id=pid, data={"content": result["speech"], "phase": "day_speech"})
+
+            # 检查是否有狼人自爆指令
+            explode_cmd = speech_manager.get_latest_explode_command()
+            if explode_cmd:
+                state["messages"].append(f"【紧急】狼人 {explode_cmd.wolf_id} 自爆！")
+                # 停止所有狼人监听
+                wolf_pool.stop_all_listeners()
+                state["current_phase"] = "explode_triggered"
+                return state
+
+            # 停止监听
+            for wolf_id in alive_wolves:
+                listener = wolf_pool.get_listener(wolf_id)
+                if listener:
+                    listener.stop_listening()
+
             god.record_day_action(pid, result["speech"], players)
             state["messages"].append(f"【{player.name}】: {result['speech']}")
 
             # 发布发言事件
-            emit(EventType.PLAYER_VOTE, source_id=pid, data={"action": "speak", "content": result["speech"], "phase": "day_speech"})
 
         state["current_phase"] = "speech_end"
+
+        # 生成发言摘要，防止上下文过长
+        llm_pool = PlayerAgent.get_llm_pool()
+        summary = god.generate_speech_summary(llm_pool)
+        if summary:
+            state["messages"].append(f"【发言摘要】{summary.get('summary', '已生成摘要')}")
+
         return state
 
     def node_day_vote(self, state: GameGraphState) -> GameGraphState:
@@ -463,7 +554,6 @@ class WerewolfGraph:
                 vote_count = 1.5 if player.is_sheriff else 1
                 game_state.players[vote_target].vote_count += vote_count
                 # 发布投票事件
-                emit(EventType.PLAYER_VOTE, source_id=pid, target_id=vote_target, data={"action": "vote", "vote_count": vote_count})
 
         max_votes = 0
         candidates_to_eliminate = []
@@ -483,7 +573,6 @@ class WerewolfGraph:
             state["messages"].append(f"{player.name}被投票出局")
             god.current_round.deaths.append(eliminated)
             # 发布死亡事件
-            emit(EventType.PLAYER_DEATH, source_id=eliminated, data={"cause": "vote", "day": game_state.current_day})
         else:
             state["messages"].append("投票平票，无人出局")
 
@@ -552,7 +641,6 @@ class WerewolfGraph:
         state["messages"].append(f"{explode_player.name}({role_display_name})自爆死亡！")
 
         # 发布自爆死亡事件
-        emit(EventType.PLAYER_DEATH, source_id=explode_id, data={"cause": "wolf_explode", "role": role_display_name})
 
         # 白狼王自爆可以带走一人
         if explode_role == RoleType.WHITE_WOLF_KING:
@@ -597,9 +685,56 @@ class WerewolfGraph:
         state["messages"].append("夜晚降临")
 
         # 发布夜晚开始事件
-        emit(EventType.NIGHT_START, source_id=-1, data={"day": game_state.current_day})
+
+        # 狼人战术分工分配
+        wolves = self._get_wolf_players(state)
+        if wolves:
+            self._assign_wolf_strategies(state, wolves)
 
         return state
+
+    def _assign_wolf_strategies(self, state: GameGraphState, wolves: list[int]):
+        """
+        为狼人分配战术策略
+
+        基于emotion_skills定义的发言风格和角色类型进行分工
+        """
+        game_state = state["game_state"]
+
+        existing_assignments = {}
+        strategy_log = []
+
+        for pid in wolves:
+            player = game_state.players.get(pid)
+            if not player or not player.is_alive():
+                continue
+
+            # 获取玩家的发言风格（从emotion_skills）
+            emotion_system = get_player_emotion_system(pid)
+            speech_style = emotion_system.primary_style if emotion_system else None
+
+            # 分配策略
+            assignment = assign_wolf_strategy(
+                player_id=pid,
+                role_type=player.role.role_type if player.role else None,
+                speech_style=speech_style,
+                current_day=game_state.current_day,
+                existing_assignments=existing_assignments
+            )
+
+            # 更新Player状态
+            player.speech_style = speech_style
+            player.speech_assignment = assignment["day_task"]
+            player.night_role = assignment["night_role"]
+
+            # 记录已分配的任务
+            existing_assignments[pid] = assignment["day_task"]
+
+            strategy_log.append(f"{player.name}({player.role.name if player.role else '?'}): {assignment['description']}")
+
+        if strategy_log:
+            state["messages"].append(f"【狼队战术分配】{'; '.join(strategy_log)}")
+            logger.info(f"[WOLF_STRATEGY] 狼队分工: {strategy_log}")
 
     def _get_role_players(self, state: GameGraphState, role_type: RoleType) -> list[int]:
         """获取特定角色的存活玩家ID"""
@@ -718,8 +853,6 @@ class WerewolfGraph:
             state["messages"].append(f"丘比特指定{lover1_name}和{lover2_name}为情侣（{game_state.love_chain_type}）")
 
             # 发布情侣连线事件
-            emit(EventType.CUPID_LINK, source_id=cupid_id, target_id=lover1, data={"lover1": lover1, "lover2": lover2, "chain_type": game_state.love_chain_type})
-            emit(EventType.SKILL_USED, source_id=cupid_id, data={"skill": "cupid_link"})
 
         state["current_phase"] = "cupid_end"
         return state
@@ -767,12 +900,10 @@ class WerewolfGraph:
             state["messages"].append(f"野孩子选择了{idol_name}作为偶像")
 
             # 发布野孩子选择事件
-            emit(EventType.SKILL_USED, source_id=wild_child_id, target_id=idol_id, data={"skill": "wild_child_idol"})
 
             # 检查偶像是否已死亡（立即转换）
             if game_state.is_wild_child_converted():
                 state["messages"].append(f"偶像已死亡，野孩子立即转换为狼人阵营！")
-                emit(EventType.WILD_CHILD_CONVERT, source_id=wild_child_id, data={"idol": idol_id, "immediate": True})
 
         state["current_phase"] = "wild_child_end"
         return state
@@ -974,8 +1105,6 @@ class WerewolfGraph:
             state["messages"].append(f"狼人意见不一，按多数决定刀{game_state.players[game_state.wolf_kill_target].name}")
 
         # 发布狼人刀人事件
-        emit(EventType.SKILL_USED, source_id=wolves[0], target_id=game_state.wolf_kill_target, data={"skill": "wolf_kill"})
-        emit(EventType.SKILL_TARGET, source_id=-1, target_id=game_state.wolf_kill_target, data={"skill": "wolf_kill"})
 
         # 3. 狼人确认刀人
         for pid in wolves:
@@ -1047,7 +1176,6 @@ class WerewolfGraph:
             }
 
             # 发布预言家查验事件
-            emit(EventType.SKILL_USED, source_id=seer_id, target_id=target, data={"skill": "seer_check", "result": result})
 
             god.record_action(
                 NightPhase.SEER_CHECK,
@@ -1091,8 +1219,6 @@ class WerewolfGraph:
             state["messages"].append(f"女巫救了{target_name}")
 
             # 发布女巫救人事件
-            emit(EventType.SKILL_USED, source_id=witch_id, target_id=target, data={"skill": "witch_heal"})
-            emit(EventType.PLAYER_REVIVE, source_id=target, data={"healer": witch_id})
 
             god.record_action(
                 NightPhase.WITCH_HEAL,
@@ -1147,7 +1273,6 @@ class WerewolfGraph:
                     state["messages"].append(f"女巫毒了{target_player.name}")
 
                     # 发布女巫毒人事件
-                    emit(EventType.SKILL_USED, source_id=witch_id, target_id=target, data={"skill": "witch_poison"})
 
                     god.record_action(
                         NightPhase.WITCH_POISON,
@@ -1189,8 +1314,6 @@ class WerewolfGraph:
                 state["messages"].append(f"守卫守护了{target_name}")
 
                 # 发布守卫守护事件
-                emit(EventType.SKILL_USED, source_id=guardian_id, target_id=target, data={"skill": "guardian_protect"})
-                emit(EventType.SKILL_TARGET, source_id=-1, target_id=target, data={"skill": "guardian_protect", "nights": "unknown"})
 
                 god.record_action(
                     NightPhase.GUARDIAN_PROTECT,
@@ -1254,7 +1377,6 @@ class WerewolfGraph:
                 state["messages"].append(f"{seer.name}因查验恶灵骑士被反伤死亡！")
                 if game_state.evil_knight_checked_by not in deaths:
                     deaths.append(game_state.evil_knight_checked_by)
-                    emit(EventType.EVIL_KNIGHT_RETALIATE, source_id=-1, target_id=game_state.evil_knight_checked_by, data={"cause": "seer_check"})
 
         # ===== 4. 处理野孩子偶像死亡转换 =====
         if game_state.wild_child_id is not None and game_state.wild_child_idol is not None:
@@ -1262,14 +1384,12 @@ class WerewolfGraph:
                 wild_child = game_state.players.get(game_state.wild_child_id)
                 if wild_child and wild_child.is_alive():
                     state["messages"].append(f"野孩子的偶像死亡，野孩子转换为狼人阵营！")
-                    emit(EventType.WILD_CHILD_CONVERT, source_id=game_state.wild_child_id, data={"idol": game_state.wild_child_idol, "immediate": True})
 
         # ===== 4. 合并反伤死亡并记录 =====
         for pid in deaths:
             player = game_state.players.get(pid)
             if player:
                 state["messages"].append(f"{player.name}夜间死亡")
-                emit(EventType.PLAYER_DEATH, source_id=pid, data={"cause": "night", "day": game_state.current_day})
 
         # ===== 5. 清理夜间状态 =====
         game_state.evil_knight_checked_by = None
@@ -1277,7 +1397,6 @@ class WerewolfGraph:
         game_state.wolf_beauty_charm_target = None
 
         # 发布夜晚结束事件
-        emit(EventType.NIGHT_END, source_id=-1, data={"day": game_state.current_day, "deaths": deaths})
 
         god.add_to_history()
         state["current_phase"] = "night_end"
@@ -1297,7 +1416,6 @@ class WerewolfGraph:
             state["messages"].append("===== 游戏结束 =====")
 
         # 发布游戏结束事件
-        emit(EventType.GAME_END, source_id=-1, data={"winner": winner, "total_days": state.get("current_day", 0)})
 
         state["current_phase"] = "game_end"
         return state

@@ -7,10 +7,10 @@ from pathlib import Path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from lyingman.game_state import GameState, Player, PlayerStatus, Role
-from lyingman.roles import Camp, RoleType
-from lyingman.referee import Referee
-from lyingman.game_logic import GameLogic
+from lying_man.game_state import GameState, Player, PlayerStatus, Role
+from lying_man.roles import Camp, RoleType
+from lying_man.referee import Referee
+from lying_man.game_logic import GameLogic
 
 
 @pytest.fixture

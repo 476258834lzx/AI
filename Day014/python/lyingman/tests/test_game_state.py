@@ -4,10 +4,10 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from lyingman.game_state import (
+from lying_man.game_state import (
     GameState, Player, PlayerStatus, Role, Round, RoundPhase, NightAction, NightPhase
 )
-from lyingman.roles import Camp, RoleType
+from lying_man.roles import Camp, RoleType
 
 
 class TestPlayerStatus(unittest.TestCase):

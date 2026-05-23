@@ -14,8 +14,8 @@ configs:
     neutral: []
 
   7:
-    wolf: [werewolf, werewolf, werewolf]
-    good: [prophet, witch, hunter, villager]
+    wolf: [werewolf, werewolf]
+    good: [prophet, witch, hunter, villager, villager]
     neutral: []
 
   8:
