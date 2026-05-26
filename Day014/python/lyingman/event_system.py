@@ -1,6 +1,6 @@
-"""简化的事件驱动系统 - 只保留发言相关事件"""
+"""事件驱动系统"""
 import logging
-from typing import Callable, Dict, List, Any
+from typing import Callable, Dict, List, Any, Set
 from dataclasses import dataclass, field
 from enum import Enum
 import threading
@@ -9,14 +9,39 @@ logger = logging.getLogger(__name__)
 
 
 class EventType(Enum):
-    """游戏事件类型（只保留发言相关）"""
-    # 发言事件（白天多agent并行架构）
-    SPEECH_START = "speech_start"           # 发言开始
-    SPEECH_CHUNK = "speech_chunk"           # 发言片段（流式输出）
-    SPEECH_COMPLETE = "spepeech_complete"    # 发言完成
-    SPEECH_INTERRUPT = "speech_interrupt"    # 发言中断
-    WOLF_THREAT_ASSESSMENT = "wolf_threat_assessment"  # 狼人威胁评估
-    EXPLODE_COMMAND = "explode_command"      # 自爆指令
+    """游戏事件类型"""
+    # 玩家事件
+    PLAYER_DEATH = "player_death"
+    PLAYER_REVIVE = "player_revive"
+    PLAYER_VOTE = "player_vote"
+
+    # 角色技能事件
+    SKILL_USED = "skill_used"
+    SKILL_TARGET = "skill_target"
+
+    # 夜晚事件
+    NIGHT_START = "night_start"
+    NIGHT_END = "night_end"
+    DAY_START = "day_start"
+    DAY_END = "day_end"
+
+    # 游戏状态事件
+    GAME_START = "game_start"
+    GAME_END = "game_end"
+    PHASE_CHANGE = "phase_change"
+
+    # 特殊角色事件
+    CUPID_LINK = "cupid_link"
+    LOVE_DEATH = "love_death"
+    WILD_CHILD_CONVERT = "wild_child_convert"
+    FLUTIST_CHARM = "flutist_charm"
+    HUNTER_SHOOT = "hunter_shoot"
+    EVIL_KNIGHT_RETALIATE = "evil_knight_retaliate"
+
+    # LLM事件
+    LLM_CALL_START = "llm_call_start"
+    LLM_CALL_END = "llm_call_end"
+    LLM_CALL_ERROR = "llm_call_error"
 
 
 @dataclass
@@ -109,6 +134,39 @@ class EventBus:
     def clear_history(self):
         """清空历史"""
         self._event_history.clear()
+
+
+class EventLogger:
+    """事件日志记录器"""
+
+    def __init__(self, event_bus: EventBus):
+        self.event_bus = event_bus
+        self._log: List[str] = []
+
+        # 订阅所有事件
+        self.event_bus.subscribe_global(self._on_event)
+
+    def _on_event(self, event: GameEvent):
+        """记录事件"""
+        import time
+        timestamp = time.strftime("%H:%M:%S", time.localtime(event.timestamp))
+        msg = f"[{timestamp}] {event.event_type.value}"
+
+        if event.target_id >= 0:
+            msg += f" | 目标: {event.target_id}"
+
+        if event.data:
+            msg += f" | 数据: {event.data}"
+
+        self._log.append(msg)
+
+        # 保留最近1000条
+        if len(self._log) > 1000:
+            self._log = self._log[-1000:]
+
+    def get_log(self) -> List[str]:
+        """获取日志"""
+        return self._log.copy()
 
 
 # 全局事件总线实例

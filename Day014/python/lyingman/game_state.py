@@ -24,6 +24,47 @@ class GamePhase(Enum):
     END = "end"
 
 
+class GraphPhase(Enum):
+    """图流程控制阶段（用于LangGraph状态机）"""
+    # 初始化与裁判
+    INIT = "init"
+    JUDGE = "judge"
+    GAME_END = "game_end"
+
+    # 昼夜切换
+    DAY_START = "day_start"
+    NIGHT = "night"
+    NIGHT_END = "night_end"
+
+    # 白天流程
+    SHERIFF_CHECK = "sheriff_check"
+    SHERIFF_ELECTION = "sheriff_election"
+    SHERIFF_END = "sheriff_end"
+    ANNOUNCE_DEATHS_END = "announce_deaths_end"
+    SPEECH_END = "speech_end"
+    VOTE_END = "vote_end"
+
+    # 狼人白天自爆
+    EXPLODE_END = "explode_end"
+    EXPLODE_TO_NIGHT = "explode_to_night"
+
+    # 第一晚特殊
+    CUPID_END = "cupid_end"
+    WILD_CHILD_END = "wild_child_end"
+
+    # 夜间阶段
+    WOLF_KILL_END = "wolf_kill_end"
+    WOLF_BEAUTY_END = "wolf_beauty_end"
+    SEER_CHECK_END = "seer_check_end"
+    FOX_CHECK_END = "fox_check_end"
+    WITCH_HEAL_END = "witch_heal_end"
+    WITCH_POISON_END = "witch_poison_end"
+    GUARDIAN_PROTECT_END = "guardian_protect_end"
+    FLUTIST_CHARM_END = "flutist_charm_end"
+    HUNTER_CHOICE_END = "hunter_choice_end"
+    BEAR_ROAR_END = "bear_roar_end"
+
+
 class RoundPhase(Enum):
     """回合阶段"""
     # 白天阶段
@@ -107,17 +148,8 @@ class Player:
     vote_count: int = 0           # 得票数
     last_words: str = ""           # 遗言
 
-    # 狼人战术分工（由 wolf_strategy 模块设置）
-    speech_assignment: Optional[str] = None  # 白天任务: bluff/hook/rush/frame/silent
-    night_role: Optional[str] = None        # 夜间角色: leader/bluffer/rusher/supporter/saboteur
-    speech_style: Optional[str] = None      # 发言风格: rational/agitation/performance/pressure/pua
-
     def is_alive(self) -> bool:
         return self.status == PlayerStatus.ALIVE
-
-    def is_wolf(self) -> bool:
-        """检查是否为狼人"""
-        return self.role is not None and self.role.is_wolf()
 
     def can_vote(self) -> bool:
         return self.is_alive() and self.role and self.role.can_vote and not self.is_cursed
@@ -234,7 +266,7 @@ class DayState:
     sheriff_votes: dict[int, int] = field(default_factory=dict)
 
     # 投票放逐
-    vote_records: list[dict] = field(default_factory=list)
+    vote_records: list[dict] = field(default_factory=dict)
 
     # 遗言
     last_words: str = ""
@@ -242,9 +274,6 @@ class DayState:
     # 发言顺序
     speech_order: list[int] = field(default_factory=list)
     speech_clockwise: Optional[bool] = None  # 发言方向：True=顺时针, False=逆时针, None=随机
-
-    # 警徽流
-    badge_stream_ids: list[int] = field(default_factory=list)  # 警徽流：警长指定的警徽传递顺序
 
     # 白天存活玩家
     alive_at_day_start: list[int] = field(default_factory=list)
@@ -258,7 +287,6 @@ class DayState:
         self.speech_order.clear()
         self.speech_clockwise = None
         self.alive_at_day_start.clear()
-        self.badge_stream_ids.clear()
 
 
 @dataclass
@@ -337,9 +365,6 @@ class GameState:
     # 警长竞选标记（仅第一天进行）
     sheriff_election_done: bool = False
 
-    # 警徽持有者
-    badge_holder_id: Optional[int] = None  # 当前持有警徽的玩家ID
-
     # 临时状态（委托给子状态类）
     night_state: NightState = field(default_factory=NightState)
     day_state: DayState = field(default_factory=DayState)
@@ -371,17 +396,31 @@ class GameState:
 
     def advance_to_night(self):
         """进入夜晚 - 重置夜间临时状态"""
-        old_state = getattr(self, 'night_state', None)
+        # 保留跨夜晚状态（女巫技能使用标记、守卫上次守护目标）
+        preserved_heal = self.night_state.witch_heal_used
+        preserved_poison = self.night_state.witch_poison_used
+        preserved_guardian = self.night_state.guardian_last_protect
+
         self.night_state = NightState()
-        # 保留跨夜晚状态（永久标记）
-        if old_state:
-            self.night_state.witch_heal_used = old_state.witch_heal_used
-            self.night_state.witch_poison_used = old_state.witch_poison_used
-            self.night_state.guardian_last_protect = old_state.guardian_last_protect
+
+        # 恢复跨夜晚状态
+        self.night_state.witch_heal_used = preserved_heal
+        self.night_state.witch_poison_used = preserved_poison
+        self.night_state.guardian_last_protect = preserved_guardian
 
     def advance_to_day(self):
         """进入白天 - 重置白天临时状态"""
+        # 保留跨天状态（警长、情侣关系等）
+        preserved_sheriff = self.day_state.sheriff_id
+        preserved_lovers = dict(self.lovers)
+        preserved_sheriff_election_done = self.sheriff_election_done
+
         self.day_state = DayState()
+
+        # 恢复跨天状态
+        self.day_state.sheriff_id = preserved_sheriff
+        self.lovers = preserved_lovers
+        self.sheriff_election_done = preserved_sheriff_election_done
 
     # ===== 便捷代理属性 =====
 

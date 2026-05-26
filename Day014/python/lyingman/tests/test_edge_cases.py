@@ -4,12 +4,12 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from lying_man.game_state import GameState, Player, PlayerStatus
-from lying_man.roles import RoleType, Camp
-from lying_man.referee import Referee
-from lying_man.game_logic import GameLogic
-from lying_man.good_roles import create_good_role
-from lying_man.wolf_roles import create_wolf_role
+from lyingman.game_state import GameState, Player, PlayerStatus
+from lyingman.roles import RoleType, Camp
+from lyingman.referee import Referee
+from lyingman.game_logic import GameLogic
+from lyingman.good_roles import create_good_role
+from lyingman.wolf_roles import create_wolf_role
 
 
 class TestPlayerCountEdgeCases(unittest.TestCase):
@@ -74,17 +74,17 @@ class TestSingleRoleEdgeCases(unittest.TestCase):
 class TestEmptyGameEdgeCases(unittest.TestCase):
     """空游戏边界测试"""
 
-    def setUp(self):
-        self.game_state = GameState()
-        for i in range(8):
-            self.game_state.players[i] = Player(id=i, name=f"玩家{i+1}")
-        self.logic = GameLogic(self.game_state)
-
     def test_no_players(self):
         """无玩家游戏"""
         state = GameState()
         alive = state.get_alive_players()
         self.assertEqual(len(alive), 0)
+
+    def setUp(self):
+        self.game_state = GameState()
+        for i in range(8):
+            self.game_state.players[i] = Player(id=i, name=f"玩家{i+1}")
+        self.logic = GameLogic(self.game_state)
 
     def test_all_dead(self):
         """全部死亡"""

@@ -4,9 +4,9 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from lying_man.game_state import GameState, Player, PlayerStatus, Role
-from lying_man.roles import Camp, RoleType
-from lying_man.referee import Referee
+from lyingman.game_state import GameState, Player, PlayerStatus, Role
+from lyingman.roles import Camp, RoleType
+from lyingman.referee import Referee
 
 
 class TestInvalidInputExceptions(unittest.TestCase):
@@ -107,7 +107,7 @@ class TestPlayerAgentExceptions(unittest.TestCase):
 
     def test_agent_no_game_state(self):
         """Agent无游戏状态"""
-        from lying_man.player_agent import PlayerAgent
+        from lyingman.player_agent import PlayerAgent
         agent = PlayerAgent(player_id=0, player_name="测试")
         role = agent.get_role()
         self.assertIsNone(role)

@@ -1,6 +1,5 @@
 """裁判 - 负责角色分发和胜负判定"""
 import random
-import logging
 from typing import Optional
 from .game_state import GameState, Player, RoundPhase, PlayerStatus
 from .roles import RoleType, Camp, GOD_ROLE_TYPES, WOLF_ROLE_TYPES, NEUTRAL_ROLE_TYPES, GOOD_ROLE_TYPES
@@ -407,7 +406,7 @@ class Referee:
                 return "wolf"
         else:
             # 标准局：狼人数量 >= 存活人数半数则狼人胜利（过半控票）
-            if len(wolves) >= (total_alive + 1) // 2:
+            if len(wolves) >= total_alive // 2:
                 return "wolf"
         return None
 
@@ -454,53 +453,6 @@ class Referee:
                     target.status = PlayerStatus.DEAD_NIGHT
                     if self.game_state.round_history:
                         self.game_state.round_history[-1].deaths.append(charm_target)
-
-        # 警长死亡，警徽移交
-        # 异常检测：只有持有警徽的玩家死亡才进入移交流程
-        if self.game_state.badge_holder_id is not None and self.game_state.badge_holder_id == player_id:
-            self._transfer_badge(player_id, cause)
-
-    def _transfer_badge(self, dead_sheriff_id: int, cause: str) -> Optional[int]:
-        """警徽移交流程
-
-        Args:
-            dead_sheriff_id: 死亡的警长ID
-            cause: 死亡原因
-
-        Returns:
-            新警长ID，如果没有可移交的玩家则返回None
-        """
-        badge_stream = self.game_state.day_state.badge_stream_ids
-        old_sheriff = self.game_state.players.get(dead_sheriff_id)
-
-        # 查找警徽流中第一个存活的玩家
-        new_sheriff_id = None
-        for target_id in badge_stream:
-            target = self.game_state.players.get(target_id)
-            if target and target.is_alive():
-                new_sheriff_id = target_id
-                break
-
-        if new_sheriff_id is None:
-            # 警徽流为空或无存活玩家，警徽作废（撕警徽）
-            self.game_state.badge_holder_id = None
-            old_sheriff.is_sheriff = False
-            self.game_state.day_state.badge_stream_ids.clear()
-            logger = logging.getLogger("game.referee")
-            logger.info(f"警徽作废：{old_sheriff.name}(ID:{dead_sheriff_id})死亡，无有效警徽流")
-            return None
-
-        # 移交警徽
-        old_sheriff.is_sheriff = False
-        new_sheriff = self.game_state.players[new_sheriff_id]
-        new_sheriff.is_sheriff = True
-        self.game_state.badge_holder_id = new_sheriff_id
-
-        # 从警徽流中移除已移交的玩家
-        if new_sheriff_id in badge_stream:
-            badge_stream.remove(new_sheriff_id)
-
-        return new_sheriff_id
 
     def judge_vote_result(self) -> Optional[int]:
         """判定投票结果"""
