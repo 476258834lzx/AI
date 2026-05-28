@@ -333,11 +333,15 @@ class God:
     def get_speech_order(self, clockwise: Optional[bool] = None) -> list[int]:
         """获取发言顺序（按座标顺时针/逆时针发言）
 
+        狼人杀规则：
+        - 无警长：从1号位开始发言
+        - 有警长：警长决定发言方向，警长最后发言（归票总结）
+
         Args:
             clockwise: True=顺时针, False=逆时针, None=随机决定
 
         Returns:
-            玩家ID列表，按发言顺序排列
+            玩家ID列表，按发言顺序排列（警长在最后）
         """
         alive_players = self.game_state.get_alive_players()
 
@@ -353,31 +357,31 @@ class God:
             clockwise = random.choice([True, False])
 
         sheriff = self.game_state.sheriff_id
-        if sheriff and any(p.id == sheriff for p in alive_players):
-            # 有警长：警长第一个发言
-            order = [sheriff]
+        if sheriff is not None and any(p.id == sheriff for p in alive_players):
+            # 有警长：警长最后发言（归票总结）
             # 找到警长在座标中的位置
             sheriff_index = next(i for i, p in enumerate(sorted_players) if p.id == sheriff)
-            # 从警长的下一个位置开始，按顺时针/逆时针排列
+
+            # 计算发言顺序：警长后第一个人开始，警长最后
             n = len(sorted_players)
-            indices = []
-            for i in range(1, n):  # 跳过警长自己
+            order = []
+
+            # 先收集所有人的ID（按发言顺序）
+            for i in range(1, n):  # 从1开始，跳过警长自己
                 if clockwise:
                     idx = (sheriff_index + i) % n
                 else:
                     idx = (sheriff_index - i) % n
-                indices.append(idx)
-            # 添加其他玩家的ID
-            order.extend(sorted_players[idx].id for idx in indices)
+                order.append(sorted_players[idx].id)
+
+            # 警长最后发言
+            order.append(sheriff)
         else:
-            # 无警长：从1号位开始，按顺时针/逆时针发言
-            # 假设ID 0就是1号位
+            # 无警长：从1号位开始发言
             sorted_ids = [p.id for p in sorted_players]
             if clockwise:
-                # 顺时针：从当前位置开始
                 order = sorted_ids
             else:
-                # 逆时针：反转顺序
                 order = list(reversed(sorted_ids))
 
         return order

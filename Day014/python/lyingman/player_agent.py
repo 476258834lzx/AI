@@ -102,7 +102,9 @@ class PlayerAgent:
             try:
                 for chunk in pool.stream(messages):
                     chunks.append(chunk)
-                    print(chunk, end="", flush=True)
+                    # 打印时过滤think标签内容
+                    safe_chunk = cls._filter_think_tags(chunk)
+                    print(safe_chunk, end="", flush=True)
                 print()
 
                 speech = "".join(chunks)
@@ -414,11 +416,15 @@ class PlayerAgent:
         """流式调用LLM并收集完整响应"""
         pool = self.get_llm_pool()
         chunks = []
+        full_output = []  # 用于收集完整输出（不过滤think）
 
         try:
             for chunk in pool.stream(messages):
                 chunks.append(chunk)
-                print(chunk, end="", flush=True)
+                full_output.append(chunk)
+                # 打印时过滤think标签内容
+                safe_chunk = self._filter_think_tags(chunk)
+                print(safe_chunk, end="", flush=True)
             print()  # 换行
         except Exception as e:
             logger.error(f"流式调用失败: {e}")
@@ -428,6 +434,14 @@ class PlayerAgent:
         # 应用情绪调整（会自动清理think标签）
         speech = self.emotion_system.generate_speech_with_emotion(speech)
         return speech
+
+    @staticmethod
+    def _filter_think_tags(text: str) -> str:
+        """过滤think标签内容，用于流式打印时隐藏思考过程"""
+        import re
+        # 替换think标签内容为提示
+        text = re.sub(r'<think>.*?</think>', '[思考中...]', text, flags=re.DOTALL)
+        return text
 
     async def a_speak(self, prompt: str = "") -> dict:
         """异步发言（使用共享LLM池 + 流式输出）"""
@@ -579,10 +593,17 @@ class PlayerAgent:
                 name = player.name[:MAX_PLAYER_NAME_LENGTH]
                 candidates_info.append(f"ID:{cid} {name}")
 
-        prompt = f"""请投票。候选人：
+        prompt = f"""【投票环节】请选择你要投票的玩家。
+
+候选人列表（你要投票给的人）：
 {chr(10).join(candidates_info)}
 
-请选择你要投票的玩家ID（只回复数字）："""
+重要提示：
+- 候选人ID列表中的玩家都是可以被投票的对象
+- 请仔细分析发言后，选择你认为需要被投出的玩家
+- 回复格式：请只回复数字ID，例如"3"或"ID:3"
+
+请选择你要投票的玩家ID："""
 
         messages = [
             ("system", self.get_system_prompt()),
@@ -607,9 +628,9 @@ class PlayerAgent:
         # 解析投票目标 - 更精确的正则匹配
         # 优先匹配明确的"投给ID:X"或"投票给X"格式
         patterns = [
-            r'投[给]?\s*ID[：:]\s*(\d+)',
-            r'投票[给]?\s*(\d+)',
-            r'选择[给]?\s*(\d+)',
+            r'ID[：:]\s*(\d+)',  # 优先匹配ID:格式
+            r'投[给票]?\s*[:：]?\s*(\d+)号?',  # 投:3 或 投3号
+            r'选择\s*(\d+)',
             r'\b(\d+)\b',  # 最后才使用通用数字匹配
         ]
 
@@ -625,6 +646,68 @@ class PlayerAgent:
         if candidates:
             return candidates[0]
         raise ValueError(f"无法从回复中解析有效的投票目标: {content[:100]}")
+
+    def special_vote(self, candidates: list[int], custom_prompt: str = "") -> int:
+        """特殊投票方法，支持自定义prompt（用于警长竞选等特殊场景）
+
+        Args:
+            candidates: 候选人ID列表
+            custom_prompt: 自定义投票提示
+
+        Returns:
+            投票目标ID
+        """
+        if not candidates:
+            return -1
+
+        messages = [
+            ("system", self.get_system_prompt()),
+            ("human", self.get_current_context()),
+        ]
+
+        # 添加本轮其他玩家的发言
+        recent_speeches = self.get_recent_speeches(max_count=20)
+        if recent_speeches:
+            messages.append(("human", recent_speeches))
+
+        # 添加对话历史
+        history_str = self.get_conversation_history_str(max_count=10)
+        if history_str:
+            messages.append(("human", history_str))
+
+        # 使用自定义prompt（如果提供）
+        if custom_prompt:
+            messages.append(("human", custom_prompt))
+        else:
+            # 默认prompt
+            candidates_info = []
+            for cid in candidates:
+                player = self.game_state.players.get(cid)
+                if player:
+                    candidates_info.append(f"ID:{cid} {player.name}")
+            messages.append(("human", f"请投票给候选人：{', '.join(candidates_info)}\n只回复数字ID："))
+
+        response = self._invoke_llm_with_retry(messages)
+        content = response.content if hasattr(response, "content") else str(response)
+
+        # 解析投票目标
+        patterns = [
+            r'ID[：:]\s*(\d+)',
+            r'投[给票]?\s*[:：]?\s*(\d+)号?',
+            r'选择\s*(\d+)',
+            r'\b(\d+)\b',
+        ]
+
+        for pattern in patterns:
+            match = re.search(pattern, content)
+            if match:
+                target_id = int(match.group(1))
+                if target_id in candidates:
+                    return target_id
+
+        # 无法解析时选择第一个候选人
+        logger.warning(f"[SPECIAL_VOTE] 无法解析投票目标，选择第一个: {candidates[0]}")
+        return candidates[0]
 
     def use_skill(self, skill_name: str, target_id: Optional[int] = None) -> dict:
         """使用技能"""
@@ -720,7 +803,8 @@ class PlayerAgent:
 
         elif night_phase == "witch_heal":
             # 女巫救人（如果有人被刀）
-            if self.game_state.wolf_kill_target and not self.game_state.witch_heal_used:
+            # 注意：wolf_kill_target可能是0，所以用 is not None 判断
+            if self.game_state.wolf_kill_target is not None and not self.game_state.witch_heal_used:
                 return self.game_state.wolf_kill_target
             return None
 
@@ -1218,6 +1302,24 @@ class HumanPlayerAgent(PlayerAgent):
     def vote(self, candidates: list[int]) -> int:
         """人类玩家投票"""
         print(f"\n[{self.player_name}] 请投票：")
+        for cid in candidates:
+            player = self.game_state.players.get(cid)
+            if player:
+                print(f"  {cid}: {player.name}")
+
+        while True:
+            try:
+                choice = self._get_input("选择玩家ID: ")
+                target_id = int(choice)
+                if target_id in candidates:
+                    return target_id
+                print("无效选择")
+            except ValueError:
+                print("请输入数字")
+
+    def special_vote(self, candidates: list[int], custom_prompt: str = "") -> int:
+        """人类玩家特殊投票（使用自定义prompt）"""
+        print(f"\n[{self.player_name}] {custom_prompt}")
         for cid in candidates:
             player = self.game_state.players.get(cid)
             if player:

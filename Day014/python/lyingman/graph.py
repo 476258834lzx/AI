@@ -208,25 +208,73 @@ class WerewolfGraph:
         return "skip"
 
     def check_wolf_explode_during_speech(self, state: GameGraphState) -> str:
-        """检查发言期间是否有狼人决定自爆（所有狼人类型都可能自爆）"""
-        # 所有狼人类型都可能自爆
-        for pid, player in state["game_state"].players.items():
-            if player.is_alive() and player.role and player.role.role_type in WOLF_ROLE_TYPES:
-                # 排除恶灵骑士（不能自爆）
-                if player.role.role_type == RoleType.EVIL_KNIGHT:
-                    continue
-                return "explode"
+        """检查发言期间是否有狼人决定自爆（所有狼人类型都可能自爆）
+
+        Bug修复：需要询问狼人是否决定自爆，而不是无条件返回explode
+        """
+        game_state = state["game_state"]
+        players = state["players"]
+
+        # 遍历所有狼人，询问是否决定自爆
+        for pid, player in game_state.players.items():
+            if not player.is_alive():
+                continue
+            if not player.role:
+                continue
+            role_type = player.role.role_type
+
+            # 排除恶灵骑士（不能自爆）
+            if role_type == RoleType.EVIL_KNIGHT:
+                continue
+
+            # 只有狼人类型才可能自爆
+            if role_type in WOLF_ROLE_TYPES:
+                # 询问狼人是否决定自爆
+                agent = players.get(pid)
+                if agent:
+                    try:
+                        decision = agent.decide_wolf_explode()
+                        if decision.get("explode", False):
+                            return "explode"
+                    except Exception:
+                        # LLM调用失败时不自爆，保持游戏继续
+                        continue
+
         return "continue"
 
     def check_wolf_explode_during_vote(self, state: GameGraphState) -> str:
-        """检查投票期间是否有狼人决定自爆（所有狼人类型都可能自爆）"""
-        # 所有狼人类型都可能自爆
-        for pid, player in state["game_state"].players.items():
-            if player.is_alive() and player.role and player.role.role_type in WOLF_ROLE_TYPES:
-                # 排除恶灵骑士（不能自爆）
-                if player.role.role_type == RoleType.EVIL_KNIGHT:
-                    continue
-                return "explode"
+        """检查投票期间是否有狼人决定自爆（所有狼人类型都可能自爆）
+
+        Bug修复：需要询问狼人是否决定自爆，而不是无条件返回explode
+        """
+        game_state = state["game_state"]
+        players = state["players"]
+
+        # 遍历所有狼人，询问是否决定自爆
+        for pid, player in game_state.players.items():
+            if not player.is_alive():
+                continue
+            if not player.role:
+                continue
+            role_type = player.role.role_type
+
+            # 排除恶灵骑士（不能自爆）
+            if role_type == RoleType.EVIL_KNIGHT:
+                continue
+
+            # 只有狼人类型才可能自爆
+            if role_type in WOLF_ROLE_TYPES:
+                # 询问狼人是否决定自爆
+                agent = players.get(pid)
+                if agent:
+                    try:
+                        decision = agent.decide_wolf_explode()
+                        if decision.get("explode", False):
+                            return "explode"
+                    except Exception:
+                        # LLM调用失败时不自爆，保持游戏继续
+                        continue
+
         return "continue"
 
     def check_cupid_after(self, state: GameGraphState) -> str:
@@ -387,21 +435,52 @@ class WerewolfGraph:
         state["messages"].append(f"警长竞选: {len(candidates)}人上警")
 
         if candidates:
-            for pid in candidates:
+            # 竞选发言：按座号顺序发言
+            candidate_names = [f"ID:{pid}" for pid in candidates]
+            election_prompt = f"""【警长竞选环节】请发表竞选发言。
+这是警长竞选演讲，你需要说明你想当选警长的理由和优势。
+竞选玩家ID顺序: {', '.join(candidate_names)}
+你是第{len(candidates)}位进行竞选发言的玩家。"""
+
+            for idx, pid in enumerate(candidates):
                 agent = players[pid]
-                result = agent.speak("请发表竞选发言")
+                prompt = f"{election_prompt}\n你是第{idx + 1}位进行竞选发言的玩家。"
+                result = agent.speak(prompt)
                 god.record_day_action(pid, result["speech"], players)
 
             votes = {pid: 0 for pid in candidates}
+
+            # 警下玩家投票给上警玩家
+            candidates_info = []
+            for cid in candidates:
+                player = game_state.players.get(cid)
+                if player:
+                    candidates_info.append(f"ID:{cid} {player.name}")
+
+            sheriff_vote_prompt = f"""【警长竞选投票环节】请为上警的玩家投票。
+上警玩家列表（候选人，你要投票给的人）：
+{chr(10).join(candidates_info)}
+
+重要提示：
+- 以上都是上警参与警长竞选的玩家
+- 请选择你认为最适合当警长的玩家
+- 你的投票将决定谁当选警长
+- 回复格式：请只回复数字ID，例如"3"
+
+请选择你要投票的玩家ID："""
+
             for pid, agent in players.items():
                 player = game_state.players.get(pid)
                 if player and player.is_alive():
                     # 上警玩家不能参与投票
                     if pid in candidates:
                         continue
-                    vote_target = agent.vote(candidates)
+
+                    # 使用专门的警长竞选投票prompt
+                    vote_target = agent.special_vote(candidates, sheriff_vote_prompt)
                     if vote_target in votes:
                         votes[vote_target] += 1
+                        state["messages"].append(f"警下玩家{player.name}投给了ID:{vote_target}")
 
             max_votes = max(votes.values())
             winners = [pid for pid, v in votes.items() if v == max_votes]
@@ -444,6 +523,18 @@ class WerewolfGraph:
 
         state["messages"].append(f"【发言环节】{len(speech_order)}名存活玩家开始发言")
 
+        # 日常发言prompt模板
+        day_speech_prompt_template = """【白天自由发言环节】请分析当前局势，发表你的观点。
+发言要点：
+1. 分析场上玩家的发言和行为
+2. 表明你的立场和怀疑对象
+3. 说明你投票的理由
+
+发言要求：
+- 不要在发言开头说"我是XX"，用分析来代替
+- 狼人要伪装成好人发言
+- 简洁有力，分析到位"""
+
         for idx, pid in enumerate(speech_order):
             agent = players.get(pid)
             if not agent:
@@ -455,8 +546,8 @@ class WerewolfGraph:
                 logger.warning(f"[SPEECH] 玩家 {pid} 不存在或已死亡，跳过")
                 continue
 
-            # 发言序号使用实际索引 + 1
-            prompt = f"你是第{idx + 1}个发言（共{len(speech_order)}人）"
+            # 发言序号和prompt
+            prompt = f"{day_speech_prompt_template}\n你是第{idx + 1}个发言（共{len(speech_order)}人）"
 
             # 人类玩家需要交互，AI玩家直接发言
             if isinstance(agent, HumanPlayerAgent):
@@ -578,16 +669,16 @@ class WerewolfGraph:
         explode_id, explode_player, explode_role = explode_candidates[0]
         agent = players.get(explode_id)
 
-        # AI决定是否自爆
+        # AI决定是否自爆（默认不自爆，除非AI明确决策）
         should_explode = False
         if agent:
             try:
                 decision = agent.decide_wolf_explode()
                 should_explode = decision.get("explode", False)
             except Exception:
-                # 默认50%概率自爆
-                import random
-                should_explode = random.random() < 0.3
+                # LLM调用失败时默认不自爆，避免意外中断游戏
+                logger.warning(f"[EXPLODE] 狼人{explode_id}自爆决策LLM调用失败，默认不自爆")
+                pass
 
         if not should_explode:
             state["current_phase"] = GraphPhase.EXPLODE_END.value
