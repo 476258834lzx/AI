@@ -33,7 +33,7 @@ class WerewolfGame:
     def setup_game(self):
         """设置游戏 - 使用 LangGraph"""
         self.referee = Referee(self.player_count)
-        player_names = [f"玩家{i+1}" for i in range(self.player_count)]
+        player_names = [f"玩家{i}" for i in range(self.player_count)]
 
         for i in range(self.player_count):
             if self.mode == "play" and i == self.human_player_id:

@@ -266,7 +266,7 @@ class DayState:
     sheriff_votes: dict[int, int] = field(default_factory=dict)
 
     # 投票放逐
-    vote_records: list[dict] = field(default_factory=dict)
+    vote_records: list = field(default_factory=list)
 
     # 遗言
     last_words: str = ""
@@ -355,7 +355,7 @@ class GameState:
     """游戏状态聚合根"""
     # 核心数据
     players: dict[int, Player] = field(default_factory=dict)
-    current_day: int = 1
+    current_day: int = 0  # 初始化为0，第一晚递增后变成1（第一天）
     current_phase: RoundPhase = RoundPhase.DAY_START
     winner: Optional[str] = None
     round_history: list[Round] = field(default_factory=list)
@@ -364,6 +364,8 @@ class GameState:
 
     # 警长竞选标记（仅第一天进行）
     sheriff_election_done: bool = False
+    # 夜晚计数（用于判断是第几晚）
+    night_count: int = 0
 
     # 临时状态（委托给子状态类）
     night_state: NightState = field(default_factory=NightState)

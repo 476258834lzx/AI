@@ -443,6 +443,10 @@ class PlayerAgent:
         text = re.sub(r'<think>.*?</think>', '[思考中...]', text, flags=re.DOTALL)
         return text
 
+    def _clean_speech(self, speech: str) -> str:
+        """清理发言内容，移除think标签（实例方法，供graph调用）"""
+        return self._filter_think_tags(speech)
+
     async def a_speak(self, prompt: str = "") -> dict:
         """异步发言（使用共享LLM池 + 流式输出）"""
         sanitized_prompt = self._sanitize_input(prompt, MAX_PROMPT_LENGTH)
@@ -484,12 +488,16 @@ class PlayerAgent:
         def sync_stream():
             pool = self.get_llm_pool()
             for chunk in pool.stream(messages):
-                chunks.append(chunk)
-                print(chunk, end="", flush=True)
+                # 流式输出时过滤think标签
+                safe_chunk = self._filter_think_tags(chunk)
+                chunks.append(safe_chunk)
+                print(safe_chunk, end="", flush=True)
             print()
 
         await loop.run_in_executor(None, sync_stream)
         speech = "".join(chunks)
+        # 最终清理，确保完全移除think标签
+        speech = self._filter_think_tags(speech)
         speech = self.emotion_system.generate_speech_with_emotion(speech)
         return speech
 
@@ -1289,9 +1297,14 @@ class HumanPlayerAgent(PlayerAgent):
 
     def speak(self, prompt: str = "") -> dict:
         """人类玩家发言"""
-        print(f"\n[{self.player_name}] 请发言：")
+        role = self.get_role()
+        print("\n" + "=" * 50)
+        print(f"【发言环节】{self.player_name}请发言")
+        print(f"你的角色: {role}")
+        print("=" * 50)
         if prompt:
-            print(f"提示: {prompt}")
+            print(f"\n发言提示: {prompt}")
+        print("\n请输入你的发言内容: ")
 
         speech = self._get_input("> ")
         return {
@@ -1301,11 +1314,17 @@ class HumanPlayerAgent(PlayerAgent):
 
     def vote(self, candidates: list[int]) -> int:
         """人类玩家投票"""
-        print(f"\n[{self.player_name}] 请投票：")
+        role = self.get_role()
+        print("\n" + "=" * 50)
+        print(f"【投票环节】{self.player_name}请投票")
+        print(f"你的角色: {role}")
+        print("=" * 50)
+        print("\n请选择你要投票的玩家: ")
         for cid in candidates:
             player = self.game_state.players.get(cid)
             if player:
-                print(f"  {cid}: {player.name}")
+                marker = " (警长+0.5票)" if player.is_sheriff else ""
+                print(f"  {cid}: {player.name}{marker}")
 
         while True:
             try:
@@ -1319,7 +1338,14 @@ class HumanPlayerAgent(PlayerAgent):
 
     def special_vote(self, candidates: list[int], custom_prompt: str = "") -> int:
         """人类玩家特殊投票（使用自定义prompt）"""
-        print(f"\n[{self.player_name}] {custom_prompt}")
+        role = self.get_role()
+        print("\n" + "=" * 50)
+        print(f"【投票环节】{self.player_name}请投票")
+        print(f"你的角色: {role}")
+        print("=" * 50)
+        if custom_prompt:
+            print(f"\n{custom_prompt}")
+        print("\n请选择你要投票的玩家: ")
         for cid in candidates:
             player = self.game_state.players.get(cid)
             if player:
@@ -1338,45 +1364,71 @@ class HumanPlayerAgent(PlayerAgent):
     def decide_sheriff_run(self) -> bool:
         """人类玩家决定是否上警"""
         role = self.get_role()
-        print(f"\n[{self.player_name}] 警长竞选阶段")
-        print(f"你的角色是: {role}")
+        print("\n" + "=" * 50)
+        print(f"【警长竞选环节】{self.player_name}")
+        print(f"你的角色: {role}")
+        print("=" * 50)
+        print("\n警长特权：拥有1.5票，决定发言顺序，决定投票顺序")
+        print("是否参加警长竞选？")
 
         while True:
-            choice = self._get_input("是否参加警长竞选？(y/n): ").lower()
+            choice = self._get_input("输入 y 参加竞选，或 n 不参加: ").lower()
             if choice in ["y", "yes", "是", "参加"]:
+                print("你决定参加警长竞选！")
                 return True
             elif choice in ["n", "no", "否", "不参加"]:
+                print("你决定不参加警长竞选，作为警下玩家投票")
                 return False
             print("无效输入")
 
     def decide_night_action(self, night_phase: str) -> Optional[int]:
         """人类玩家夜间动作"""
         role = self.get_role()
-        print(f"\n[{self.player_name}] 夜间动作 - {night_phase}")
-        print(f"你的角色是: {role}")
+        phase_names = {
+            "seer_check": "预言家查验",
+            "witch_heal": "女巫救人",
+            "witch_poison": "女巫毒人",
+            "guardian_protect": "守卫守护",
+            "wolf_kill": "狼人刀人",
+            "hunter_choice": "猎人选择",
+        }
+        phase_name = phase_names.get(night_phase, night_phase)
+
+        print("\n" + "=" * 50)
+        print(f"【夜间-{phase_name}环节】")
+        print(f"{self.player_name}，你的角色: {role}")
+        print("=" * 50)
 
         alive = self.game_state.get_alive_players()
-        print("存活玩家:")
+        print("\n存活玩家:")
         for p in alive:
-            if p.id != self.player_id:
-                print(f"  {p.id}: {p.name}")
+            marker = " (你自己)" if p.id == self.player_id else ""
+            print(f"  ID:{p.id} - {p.name}{marker}")
 
+        print("\n请选择目标玩家:")
         while True:
-            choice = self._get_input(f"选择目标玩家ID（跳过请输入-1）: ")
+            choice = self._get_input("输入目标玩家ID（跳过请输入-1）: ")
             try:
                 target_id = int(choice)
                 if target_id == -1:
+                    print("你选择跳过")
                     return None
-                if any(p.id == target_id for p in alive):
+                if any(p.id == target_id for p in alive if p.id != self.player_id):
+                    target_name = next(p.name for p in alive if p.id == target_id)
+                    print(f"你选择: {target_name} (ID:{target_id})")
                     return target_id
-                print("无效选择")
+                print("无效选择，请输入列表中的ID（不包括自己）")
             except ValueError:
                 print("请输入数字")
 
     def wolf_discuss(self, wolf_ids: list[int], non_wolf_targets: list[int],
                      other_wolf_suggestions: dict[int, int] = None) -> dict:
         """人类玩家狼人商讨"""
-        print(f"\n[{self.player_name}] 狼人夜间商讨阶段")
+        role = self.get_role()
+        print("\n" + "=" * 50)
+        print(f"【夜间-狼人商讨环节】")
+        print(f"{self.player_name}，你的角色: {role}")
+        print("=" * 50)
         print("你是狼人！请与其他狼人商讨今晚刀谁。")
 
         # 显示狼人队友
@@ -1386,7 +1438,7 @@ class HumanPlayerAgent(PlayerAgent):
                 wolf_player = self.game_state.players.get(wid)
                 if wolf_player:
                     wolf_info.append(f"ID:{wid} {wolf_player.name}")
-        print(f"狼人队友: {', '.join(wolf_info) if wolf_info else '无'}")
+        print(f"\n狼人队友: {', '.join(wolf_info) if wolf_info else '无'}")
 
         # 显示可刀目标
         print("\n可刀目标:")
@@ -1433,7 +1485,11 @@ class HumanPlayerAgent(PlayerAgent):
 
     def decide_hunter_shoot(self, candidates: list[int]) -> Optional[int]:
         """人类玩家猎人选择开枪目标"""
-        print(f"\n[{self.player_name}] 你是猎人，你死亡了！")
+        print("\n" + "=" * 50)
+        print(f"【夜间-猎人开枪环节】{self.player_name}")
+        print(f"你的角色: 猎人")
+        print("=" * 50)
+        print("你是猎人，你死亡了！")
         print("你可以选择开枪带走一名玩家。")
 
         print("\n可开枪目标:")
@@ -1443,7 +1499,7 @@ class HumanPlayerAgent(PlayerAgent):
                 print(f"  {cid}: {player.name}")
 
         while True:
-            choice = self.input_func("选择开枪目标ID（跳过请输入-1）: ")
+            choice = self._get_input("选择开枪目标ID（跳过请输入-1）: ")
             try:
                 target_id = int(choice)
                 if target_id == -1:
@@ -1459,8 +1515,12 @@ class HumanPlayerAgent(PlayerAgent):
 
     def decide_cupid_link(self, candidates: list[int]) -> dict:
         """人类玩家丘比特选择情侣"""
-        print(f"\n[{self.player_name}] 你是丘比特！")
+        print("\n" + "=" * 50)
+        print(f"【夜间-丘比特连线环节】{self.player_name}")
+        print(f"你的角色: 丘比特")
+        print("=" * 50)
         print("请选择两名玩家作为情侣。")
+        print("（情侣一方死亡，另一方殉情；人狼链会成为第三方阵营）")
 
         print("\n可选玩家:")
         for cid in candidates:
@@ -1469,7 +1529,7 @@ class HumanPlayerAgent(PlayerAgent):
                 print(f"  {cid}: {player.name}")
 
         while True:
-            choice = self.input_func("选择第一个情侣ID: ")
+            choice = self._get_input("选择第一个情侣ID: ")
             try:
                 lover1 = int(choice)
                 if lover1 in candidates:
@@ -1486,7 +1546,7 @@ class HumanPlayerAgent(PlayerAgent):
                 print(f"  {cid}: {player.name}")
 
         while True:
-            choice = self.input_func("选择第二个情侣ID: ")
+            choice = self._get_input("选择第二个情侣ID: ")
             try:
                 lover2 = int(choice)
                 if lover2 in candidates2:
@@ -1498,8 +1558,12 @@ class HumanPlayerAgent(PlayerAgent):
 
     def decide_wild_child_idol(self, candidates: list[int]) -> dict:
         """人类玩家野孩子选择偶像"""
-        print(f"\n[{self.player_name}] 你是野孩子！")
+        print("\n" + "=" * 50)
+        print(f"【夜间-野孩子选偶像环节】{self.player_name}")
+        print(f"你的角色: 野孩子")
+        print("=" * 50)
         print("请选择一名玩家作为偶像。")
+        print("（你的阵营将跟随偶像，偶像死亡后你将变成狼人阵营）")
 
         print("\n可选玩家:")
         for cid in candidates:
@@ -1508,7 +1572,7 @@ class HumanPlayerAgent(PlayerAgent):
                 print(f"  {cid}: {player.name}")
 
         while True:
-            choice = self.input_func("选择偶像ID: ")
+            choice = self._get_input("选择偶像ID: ")
             try:
                 idol = int(choice)
                 if idol in candidates:
@@ -1520,8 +1584,12 @@ class HumanPlayerAgent(PlayerAgent):
 
     def decide_flutist_charm(self, candidates: list[int]) -> dict:
         """人类玩家吹笛人选择迷惑目标"""
-        print(f"\n[{self.player_name}] 你是吹笛人！")
+        print("\n" + "=" * 50)
+        print(f"【夜间-吹笛人迷惑环节】{self.player_name}")
+        print(f"你的角色: 吹笛人")
+        print("=" * 50)
         print("请选择两名玩家进行迷惑。")
+        print("（被迷惑的玩家失去投票权，全部存活玩家被迷惑时你获胜）")
 
         print("\n可选玩家:")
         for cid in candidates:
@@ -1530,7 +1598,7 @@ class HumanPlayerAgent(PlayerAgent):
                 print(f"  {cid}: {player.name}")
 
         while True:
-            choice = self.input_func("选择第一个迷惑目标ID: ")
+            choice = self._get_input("选择第一个迷惑目标ID: ")
             try:
                 target1 = int(choice)
                 if target1 in candidates:
@@ -1547,7 +1615,7 @@ class HumanPlayerAgent(PlayerAgent):
                 print(f"  {cid}: {player.name}")
 
         while True:
-            choice = self.input_func("选择第二个迷惑目标ID: ")
+            choice = self._get_input("选择第二个迷惑目标ID: ")
             try:
                 target2 = int(choice)
                 if target2 in candidates2:
@@ -1559,8 +1627,12 @@ class HumanPlayerAgent(PlayerAgent):
 
     def decide_fox_check(self, candidates: list[int]) -> dict:
         """人类玩家狐狸选择查验目标"""
-        print(f"\n[{self.player_name}] 你是狐狸！")
+        print("\n" + "=" * 50)
+        print(f"【夜间-狐狸查验环节】{self.player_name}")
+        print(f"你的角色: 狐狸")
+        print("=" * 50)
         print("请选择3个位置进行查验。")
+        print("（查验范围有狼人则失去技能；无狼人则免疫狼刀）")
 
         print("\n可选玩家:")
         for cid in candidates:
@@ -1571,7 +1643,7 @@ class HumanPlayerAgent(PlayerAgent):
         selected = []
         for i in range(3):
             remaining = [c for c in candidates if c not in selected]
-            print(f"\n已选择: {selected}")
+            print(f"\n已选择: {[self.game_state.players.get(cid).name for cid in selected]}")
             print(f"可选玩家:")
             for cid in remaining:
                 player = self.game_state.players.get(cid)
@@ -1579,7 +1651,7 @@ class HumanPlayerAgent(PlayerAgent):
                     print(f"  {cid}: {player.name}")
 
             while True:
-                choice = self.input_func(f"选择第{i+1}个查验目标ID: ")
+                choice = self._get_input(f"选择第{i+1}个查验目标ID: ")
                 try:
                     target = int(choice)
                     if target in remaining:

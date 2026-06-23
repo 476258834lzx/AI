@@ -293,14 +293,16 @@ class Referee:
         if not neutrals:
             return neutrals
 
-        # 从角色池中随机选择
-        selected = []
+        # 从角色池中随机选择中立角色，替换配置中的角色
+        # neutrals 参数是配置中指定的中立角色数量
+        select_count = len(neutrals)
         available = NEUTRAL_ROLE_POOL.copy()
         random.shuffle(available)
 
-        for _ in range(len(neutrals)):
-            if available:
-                selected.append(available.pop())
+        # 选择指定数量的中立角色
+        selected = []
+        for i in range(min(select_count, len(available))):
+            selected.append(available[i])
 
         return selected
 
@@ -381,8 +383,10 @@ class Referee:
     def check_win_condition(self) -> Optional[str]:
         """狼人获胜判定
 
-        屠城局：好人全部死亡（平民+神职全部消灭）
-        标准局：狼人数量 >= 存活人数半数（过半控票）
+        屠城局（5-8人）：好人全部死亡（平民+神职全部消灭）
+        屠边局（9-15人）：
+          - 屠边：刀掉所有神职或所有平民（无需理会中立）
+          - 屠城：刀掉所有好人阵营角色（无需理会中立）
 
         注意：中立角色不影响狼人胜利判定，只影响白天投票
         """
@@ -395,18 +399,30 @@ class Referee:
         alive_players = self.game_logic.get_alive_players()
         wolves = self.get_wolves()
         goods = self.get_goods()
+        gods = self.get_gods()  # 神职
+        villagers = self.get_villagers()  # 平民
         total_alive = len(alive_players)
 
-        # 中立角色不参与狼人胜利判定，只影响投票
-        # neutrals = self._get_alive_neutrals()  # 不需要
-
         if self.is_explosion_mode:
-            # 屠城局：好人全部死亡则狼人胜利
+            # 屠城局（5-8人）：好人全部死亡则狼人胜利
             if len(goods) == 0:
                 return "wolf"
         else:
-            # 标准局：狼人数量 >= 存活人数半数则狼人胜利（过半控票）
-            if len(wolves) >= total_alive // 2:
+            # 屠边局（9-15人）：
+            # 1. 屠边获胜：刀掉所有神职 OR 刀掉所有平民
+            # 2. 屠城获胜：刀掉所有好人阵营角色
+            # 3. 控票获胜：狼人数量 >= 存活人数半数
+            if len(goods) == 0:
+                # 好人全部死亡 = 屠城胜利
+                return "wolf"
+            elif len(gods) == 0:
+                # 神职全部死亡 = 屠边胜利
+                return "wolf"
+            elif len(villagers) == 0:
+                # 平民全部死亡 = 屠边胜利
+                return "wolf"
+            elif len(wolves) >= total_alive // 2 and total_alive > 1:
+                # 狼人过半 = 控票胜利
                 return "wolf"
         return None
 

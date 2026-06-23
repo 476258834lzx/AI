@@ -58,68 +58,16 @@ class GameLogic:
     # 注意：get_lover, is_lover 等方法委托给 GameState，避免重复代码
 
     def get_love_type(self, player_id: int) -> Optional[str]:
-        """获取情侣类型（人人链/狼狼链/人狼链）"""
-        if player_id not in self.game_state.lovers:
-            return None
-
-        lover_id = self.game_state.lovers[player_id]
-        p1 = self.game_state.players.get(player_id)
-        p2 = self.game_state.players.get(lover_id)
-
-        if not p1 or not p2 or not p1.role or not p2.role:
-            return None
-
-        p1_is_wolf = self.is_wolf_role(p1.role.role_type)
-        p2_is_wolf = self.is_wolf_role(p2.role.role_type)
-
-        if p1_is_wolf and p2_is_wolf:
-            return "狼狼链"
-        elif not p1_is_wolf and not p2_is_wolf:
-            return "人人链"
-        else:
-            return "人狼链"
+        """获取情侣类型（人人链/狼狼链/人狼链）- 委托给 GameState"""
+        return self.game_state.get_love_type(player_id)
 
     def is_couple_wolf_human(self) -> bool:
         """检查是否有人狼链情侣"""
-        return self.game_state.love_chain_type == "人狼链"
+        return self.game_state.is_couple_wolf_human()
 
     def is_love_chain_alone(self) -> bool:
-        """检查情侣（人狼链）是否存活到最后"""
-        if not self.is_couple_wolf_human():
-            return False
-
-        if not self.game_state.lovers:
-            return False
-
-        cupid_or_lover_ids = []
-        for pid in self.game_state.lovers:
-            p = self.game_state.players.get(pid)
-            if p and p.role and p.role.role_type == RoleType.CUPID and p.is_alive():
-                cupid_or_lover_ids.append(pid)
-                lover_id = self.game_state.get_lover(pid)
-                if lover_id is not None:
-                    cupid_or_lover_ids.append(lover_id)
-                break
-
-        if not cupid_or_lover_ids:
-            for pid in self.game_state.lovers:
-                p = self.game_state.players.get(pid)
-                lover_id = self.game_state.get_lover(pid)
-                if p and lover_id is not None:
-                    lover = self.game_state.players.get(lover_id)
-                    if p.is_alive() and lover and lover.is_alive() and p.role and lover.role:
-                        p_is_wolf = self.is_wolf_role(p.role.role_type)
-                        l_is_wolf = self.is_wolf_role(lover.role.role_type)
-                        if p_is_wolf != l_is_wolf:
-                            cupid_or_lover_ids = [pid, lover_id]
-                            break
-
-        if len(cupid_or_lover_ids) < 2:
-            return False
-
-        alive = self.get_alive_players()
-        other_alive = [p for p in alive if p.id not in cupid_or_lover_ids]
-        return len(other_alive) == 0
+        """检查情侣（人狼链）是否存活到最后 - 委托给 GameState"""
+        return self.game_state.is_love_chain_alone()
 
     # ===== 胜负判定 =====
 

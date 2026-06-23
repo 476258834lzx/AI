@@ -28,20 +28,21 @@ class God:
         return self.current_round
 
     def start_day(self) -> RoundPhase:
-        """开启白天（第一天不递增day数，因为初始化时已是第1天）"""
-        # current_day 表示"当前是第N天"
-        # 初始化时 current_day=1（表示"即将进入第1天"）
-        # 第一晚结束后进入第1天白天，current_day 保持为 1
-        # 第1天白天结束后进入第2晚，此时才递增
-        if self.game_state.current_day > 1:
-            self.game_state.current_day += 1
+        """开启白天（不递增天数）"""
+        # 白天不递增天数
         return self.start_new_round(RoundPhase.DAY_START)
 
     def start_night(self) -> RoundPhase:
-        """开启夜晚"""
-        # 第1天白天结束后进入第2晚，此时需要递增
-        if self.game_state.current_day == 1:
-            self.game_state.current_day = 2
+        """开启夜晚
+
+        逻辑：
+        - 初始化时 current_day=0，night_count=0
+        - 第一天白天结束后进入第一晚，night_count=1，day=1
+        - 第二天白天结束后进入第二晚，night_count=2，day=2
+        - 第三天白天结束后进入第三晚，night_count=3，day=3
+        """
+        self.game_state.night_count += 1
+        self.game_state.current_day += 1
         return self.start_new_round(RoundPhase.NIGHT_START)
 
     def record_action(
@@ -66,19 +67,23 @@ class God:
 
     def record_day_action(self, speaker_id: int, content: str, players: dict = None):
         """记录白天发言并广播给所有玩家"""
+        # 发言内容需要过滤think标签，防止暴露身份
+        from .player_agent import PlayerAgent
+        clean_content = PlayerAgent._filter_think_tags(content)
+
         if self.current_round:
             from .game_state import DayAction
             action = DayAction(
                 phase=self.current_round.phase,
                 speaker_id=speaker_id,
-                content=content,
+                content=clean_content,
             )
             self.current_round.actions.append(action)
             self.game_state.day_actions.append(action)
 
-        # 广播发言给所有玩家的对话历史
+        # 广播发言给所有玩家的对话历史（已过滤think标签）
         if players:
-            speech_record = {"player_id": speaker_id, "speech": content}
+            speech_record = {"player_id": speaker_id, "speech": clean_content}
             for pid, agent in players.items():
                 if pid != speaker_id:
                     agent.conversation_history.append(speech_record)
