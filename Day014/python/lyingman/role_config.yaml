@@ -79,7 +79,6 @@ special_wolf_pool:
 # 可选的中立角色池
 neutral_role_pool:
   - cupid       # 丘比特：指定情侣
+  - bomber      # 炸弹人：被狼刀或放逐时引爆
+  - wild_child  # 野孩子：偶像死后变狼
   - flutist     # 吹笛人：迷惑玩家
-  - wild_child   # 野孩子：偶像死后变狼
-  - fox          # 狐狸：查验3人
-  - bear         # 熊：相邻狼人咆哮

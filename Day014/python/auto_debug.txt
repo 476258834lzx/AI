@@ -1,0 +1,9 @@
+我的项目路径在/data/Workspace/airelearn/Day014/python/lyingman，你开启多agent，测试工程师、架构师、后端工程师、LLM算法工程师，多角色进行讨论，按照合适的设计模式帮我对项目进行工程化重构，将该项目改造成一个非常不错的项目。把你发现的问题，和重构的流程，重构代码位置记录到log.txt中。
+我的工程目录在/data/Workspace/airelearn/Day014/python/lying_man，你开启多agent，测试工程师、架构师、后端工程师，进行讨论，从main入口帮我测试游戏流程，使用stream方式一步步跟踪，不要使用定时invoke，把你发现的问题，和修复的流程，修复代码位置记录到log.txt中。
+请遵循以下原则"在动手前明确说出假设，不确定就问，有多种解读就都列出来，不要随便选择一个"。
+
+lyingman该仓库是一个基于AI agent的狼人杀游戏，你启动多agent，产品经理、架构师、后端工程师、前端工程师、大模型应用工程师将该项目改造成一个非常不错的项目。最终实现规则/data/Workspace/airelearn/Day014/python/lyingman/狼人杀规则介绍.md，参考/data/Workspace/airelearn/Day014/python/lyingman/参考界面.png，每进行一步修改将修改日志落到log.txt中，每进行一步修改编写测试用例，测试用例通过后集成到整体代码中，每进行一步修改对照最终实现规则分析是否完成。直到可通过web页面让我进行观战模式和游玩模式两种模式进行测试，产品闭环为止。
+
+下面进行方案探讨，我想实现/data/Workspace/airelearn/Day014/python/lyingman/狼人杀规则介绍.md的多agent的拥有可交互界面的狼人杀游戏，你刚才已经帮我梳理了/data/Workspace/airelearn/Day014/python/lyingman/技术方案.md，阅读一下，后续帮我添加内容
+
+/data/Workspace/airelearn/Day014/python/lyingman该仓库是一个基于AI agent的狼人杀游戏。参照技术方案/data/Workspace/airelearn/Day014/python/lyingman/技术方案.md，最终实现规则/data/Workspace/airelearn/Day014/python/lyingman/狼人杀规则介绍.md，参考前端界面/data/Workspace/airelearn/Day014/python/lyingman/参考界面.png，你启动多agent，产品经理、架构师、后端工程师、前端工程师、大模型应用工程师将该项目改造成一个非常不错的项目，每一步都对照技术方案的实现是否偏离，每进行一步修改对照最终实现规则分析是否完成，每进行一步修改将修改日志落到log.txt中，每进行一步修改编写测试用例，测试用例通过后集成到整体代码中。直到将openai agent sdk接入VLLM模型进行AIagent player推理，可通过web页面让我进行观战模式和游玩模式两种模式进行测试，产品彻底闭环为止。
