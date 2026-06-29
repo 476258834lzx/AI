@@ -10,7 +10,7 @@ from typing import Protocol
 
 from lyingman.engine.game import WerewolfGame
 from lyingman.engine.models import GameAction, GameSnapshot, Phase
-from .runtime import RuntimeContext
+from .runtime import AgentDecision, RuntimeContext
 
 
 class DecisionRuntime(Protocol):
@@ -22,6 +22,15 @@ def decide_many(runtime: DecisionRuntime, contexts: list[RuntimeContext]):
         return runtime.decide_many(contexts)
     return {ctx.player_id: runtime.decide(ctx) for ctx in contexts}
 
+
+
+
+def _decision_summary(actor_id: int, decision: AgentDecision) -> dict[str, object]:
+    return decision.summary(actor_id)
+
+
+def _group_decision_summary(decisions: dict[int, AgentDecision]) -> list[dict[str, object]]:
+    return [_decision_summary(actor_id, decisions[actor_id]) for actor_id in sorted(decisions)]
 
 def build_context(game: WerewolfGame, player_id: int, target_candidates: list[int] | None = None) -> RuntimeContext:
     snapshot = game.to_snapshot(player_id)
@@ -80,7 +89,7 @@ def _sheriff_election_action(game: WerewolfGame, runtime: DecisionRuntime) -> Ga
     if not candidate_ids:
         fallback = _preferred_sheriff_candidates(game)
         candidate_ids = fallback[:1]
-    return GameAction(None, "submit", target_ids=list(dict.fromkeys(candidate_ids)))
+    return GameAction(None, "submit", target_ids=list(dict.fromkeys(candidate_ids)), extra={"agent_decisions": _group_decision_summary(decisions)})
 
 
 def _vote_action(game: WerewolfGame, runtime: DecisionRuntime, sheriff: bool) -> GameAction:
@@ -106,7 +115,7 @@ def _vote_action(game: WerewolfGame, runtime: DecisionRuntime, sheriff: bool) ->
         if target is None:
             target = candidates[0]
         votes[voter_id] = target
-    return GameAction(None, "submit", votes=votes)
+    return GameAction(None, "submit", votes=votes, extra={"agent_decisions": _group_decision_summary(decisions)})
 
 
 def _prepare_wolf_chat_decisions(game: WerewolfGame, runtime: DecisionRuntime) -> None:

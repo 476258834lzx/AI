@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional, TypedDict
 
 from lyingman.engine.models import GameAction, Phase, ROLE_META, RoleType
+from .personas import persona_for_player
 
 
 DEFAULT_QWEN_MODEL_PATH = "/data/Workspace/models/Qwen/Qwen3-8B"
@@ -36,6 +37,7 @@ PHASE_LABELS = {
     Phase.FLUTIST_CHARM: "吹笛人迷惑",
     Phase.HUNTER_CHOICE: "猎人选择枪杀目标",
     Phase.NIGHT_SETTLE: "夜晚结算",
+    Phase.DEATH_SHOT: "死亡开枪",
     Phase.SHERIFF_ELECTION: "警长竞选报名",
     Phase.SHERIFF_SPEECH: "警上竞选发言",
     Phase.SHERIFF_VOTE: "警下投票确认警徽",
@@ -109,6 +111,17 @@ class AgentDecision:
     reason: str = ""
     source: str = "heuristic"
 
+    def summary(self, actor_id: Optional[int]) -> dict[str, Any]:
+        return {
+            "actor_id": actor_id,
+            "action_type": self.action_type,
+            "target_id": self.target_id,
+            "target_ids": list(self.target_ids),
+            "content": guard_agent_text(self.content),
+            "reason": guard_agent_text(self.reason, fallback="按公开信息和当前阶段候选目标做出的策略选择。"),
+            "source": self.source,
+        }
+
     def to_action(self, actor_id: Optional[int]) -> GameAction:
         return GameAction(
             actor_id=actor_id,
@@ -116,7 +129,31 @@ class AgentDecision:
             target_id=self.target_id,
             target_ids=list(self.target_ids),
             content=self.content,
+            extra={"agent_decision": self.summary(actor_id)},
         )
+
+
+SENSITIVE_DISCLOSURE_PATTERNS = [
+    re.compile(pattern, flags=re.IGNORECASE)
+    for pattern in [
+        r"<\s*/?\s*think\b",
+        r"作为一个狼人",
+        r"我是狼人",
+        r"我是狼",
+        r"我的真实身份是",
+        r"我的秘密身份",
+        r"我的底牌是",
+        r"我知道自己是狼人",
+    ]
+]
+
+
+def guard_agent_text(text: str, fallback: str = "我先按公开信息盘逻辑，这轮重点看发言和票型的矛盾。") -> str:
+    """Remove model-only reasoning and replace obvious identity leaks."""
+    cleaned = _clean_model_text(text)
+    if any(pattern.search(cleaned) for pattern in SENSITIVE_DISCLOSURE_PATTERNS):
+        return fallback
+    return cleaned
 
 
 @dataclass(slots=True)
@@ -131,7 +168,7 @@ class LLMRuntimeConfig:
     failure_cooldown: float = 30.0
     enable_thinking: bool = False
     require_llm: bool = False
-    framework: str = "langgraph"
+    framework: str = "openai_agents"
 
     @classmethod
     def from_env(cls) -> "LLMRuntimeConfig":
@@ -149,7 +186,7 @@ class LLMRuntimeConfig:
             failure_cooldown=float(os.getenv("LYINGMAN_LLM_FAILURE_COOLDOWN", "30")),
             enable_thinking=os.getenv("LYINGMAN_LLM_ENABLE_THINKING", "0").lower() in {"1", "true", "yes", "on"},
             require_llm=os.getenv("LYINGMAN_REQUIRE_LLM", "0").lower() in {"1", "true", "yes", "on"},
-            framework=(os.getenv("LYINGMAN_AGENT_FRAMEWORK") or os.getenv("AGENT_FRAMEWORK") or "langgraph").lower(),
+            framework=(os.getenv("LYINGMAN_AGENT_FRAMEWORK") or os.getenv("AGENT_FRAMEWORK") or "openai_agents").lower(),
         )
 
 
@@ -238,7 +275,8 @@ class PlayerMemoryBank:
         self._history: dict[tuple[str, int], list[str]] = {}
 
     def profile_for(self, player_id: int) -> tuple[str, str]:
-        return SPEECH_STYLES[player_id % len(SPEECH_STYLES)]
+        persona = persona_for_player(player_id)
+        return persona.name, persona.speech_style
 
     def remember(self, game_id: str, player_id: int, text: str) -> None:
         if not text:
@@ -276,6 +314,8 @@ class HeuristicAgentRuntime:
             return AgentDecision(target_id=target, content="魅惑一个关键位置。")
         if phase in {Phase.SEER_CHECK, Phase.WITCH_POISON, Phase.GUARDIAN_PROTECT, Phase.HUNTER_CHOICE}:
             return AgentDecision(target_id=target, content="按候选目标执行夜间动作。")
+        if phase == Phase.DEATH_SHOT:
+            return AgentDecision(target_id=target, content="死亡开枪带走最高威胁目标。")
         if phase == Phase.FLUTIST_CHARM:
             return AgentDecision(target_ids=candidates[:2], content="迷惑两名玩家。")
         if phase == Phase.WITCH_HEAL:
@@ -514,18 +554,123 @@ class MultiAgentRuntime:
             target_ids = _fill_targets(target_ids, candidates, 2)
         elif context.phase == Phase.FLUTIST_CHARM:
             target_ids = _fill_targets(target_ids, candidates, 2)
-        elif context.phase in {Phase.SHERIFF_VOTE, Phase.DAY_VOTE, Phase.WOLF_CHAT, Phase.WOLF_BEAUTY, Phase.SEER_CHECK, Phase.WITCH_HEAL, Phase.WITCH_POISON, Phase.GUARDIAN_PROTECT, Phase.WILD_CHILD_IDOL, Phase.HUNTER_CHOICE, Phase.BADGE_TRANSFER}:
+        elif context.phase in {Phase.SHERIFF_VOTE, Phase.DAY_VOTE, Phase.WOLF_CHAT, Phase.WOLF_BEAUTY, Phase.SEER_CHECK, Phase.WITCH_HEAL, Phase.WITCH_POISON, Phase.GUARDIAN_PROTECT, Phase.WILD_CHILD_IDOL, Phase.HUNTER_CHOICE, Phase.DEATH_SHOT, Phase.BADGE_TRANSFER}:
             if target_id is None and target_ids:
                 target_id = target_ids[0]
             if target_id is None and context.phase not in {Phase.DAY_SPEECH, Phase.SHERIFF_SPEECH} and candidates:
                 target_id = candidates[0]
 
         content = str(data.get("content") or cleaned or "过。").strip()
-        content = _clean_model_text(content)
+        content = guard_agent_text(content)
         if len(content) > 220:
             content = content[:220].rstrip() + "..."
-        reason = str(data.get("reason") or "").strip()
+        reason = guard_agent_text(str(data.get("reason") or "").strip(), fallback="")
         return AgentDecision(action_type=action_type, target_id=target_id, target_ids=target_ids, content=content, reason=reason, source="llm")
+
+
+class OpenAIAgentsRuntime(MultiAgentRuntime):
+    """OpenAI Agents SDK runtime backed by a local OpenAI-compatible vLLM endpoint."""
+
+    def __init__(
+        self,
+        config: Optional[LLMRuntimeConfig] = None,
+        fallback: Optional[HeuristicAgentRuntime] = None,
+    ) -> None:
+        super().__init__(config=config, fallback=fallback, framework="openai_agents")
+        self.sdk_error = ""
+        self._agent_sdk = None
+        self._openai_client = None
+        self._model = None
+        self._sdk_disabled_until = 0.0
+        self._load_sdk()
+
+    def _load_sdk(self) -> None:
+        try:
+            from openai import AsyncOpenAI
+            from agents import OpenAIChatCompletionsModel, set_tracing_disabled
+        except Exception as exc:  # pragma: no cover - depends on optional package installation
+            self.sdk_error = str(exc)
+            if self.config.require_llm:
+                raise RuntimeError(f"OpenAI Agents SDK requested but unavailable: {exc}") from exc
+            return
+        try:
+            set_tracing_disabled(True)
+            self._openai_client = AsyncOpenAI(base_url=self.config.base_url, api_key=self.config.api_key)
+            self._model = OpenAIChatCompletionsModel(
+                model=self.config.model,
+                openai_client=self._openai_client,
+            )
+            self._agent_sdk = True
+        except Exception as exc:  # pragma: no cover - SDK construction can vary by version
+            self.sdk_error = str(exc)
+            if self.config.require_llm:
+                raise RuntimeError(f"OpenAI Agents SDK initialization failed: {exc}") from exc
+
+    def _llm_decision(self, context: RuntimeContext) -> AgentDecision:
+        if not self._agent_sdk or self._model is None:
+            raise RuntimeError(f"OpenAI Agents SDK unavailable: {self.sdk_error}")
+        now = time.time()
+        if now < self._sdk_disabled_until:
+            raise RuntimeError(self.sdk_error or "vLLM is cooling down after a failed SDK health check")
+        health = self.client.health_check()
+        if not health.get("ready"):
+            self.sdk_error = str(health.get("error") or "vLLM /models returned no available models")
+            self._sdk_disabled_until = time.time() + self.config.failure_cooldown
+            raise RuntimeError(f"vLLM unavailable for OpenAI Agents SDK: {self.sdk_error}")
+        try:
+            from agents import Agent, ModelSettings, Runner
+            from pydantic import BaseModel, ConfigDict, Field
+        except Exception as exc:  # pragma: no cover
+            self.sdk_error = str(exc)
+            raise RuntimeError(f"OpenAI Agents SDK import failed: {exc}") from exc
+
+        class AgentDecisionOutput(BaseModel):
+            model_config = ConfigDict(extra="forbid")
+
+            action_type: str = Field(default="submit")
+            target_id: Optional[int] = None
+            target_ids: list[int] = Field(default_factory=list)
+            content: str = ""
+            reason: str = ""
+
+        messages = self._build_messages(context)
+        system = messages[0]["content"]
+        user = messages[1]["content"]
+        agent = Agent(
+            name=f"lyingman-player-{context.player_id}",
+            instructions=system,
+            model=self._model,
+            model_settings=ModelSettings(
+                temperature=self.config.temperature,
+                max_tokens=self.config.max_tokens,
+                extra_body={"chat_template_kwargs": {"enable_thinking": self.config.enable_thinking}},
+            ),
+            output_type=AgentDecisionOutput,
+        )
+        result = Runner.run_sync(agent, user, max_turns=1)
+        try:
+            output = result.final_output_as(AgentDecisionOutput)
+            raw = output.model_dump_json()
+        except Exception:
+            raw = str(getattr(result, "final_output", ""))
+        return self._parse_decision(raw, context)
+
+    def decide_many(self, contexts: list[RuntimeContext], max_workers: Optional[int] = None) -> dict[int, AgentDecision]:
+        return {ctx.player_id: self.decide(ctx) for ctx in contexts}
+
+    def status(self) -> dict[str, Any]:
+        status = super().status()
+        ready = bool(self._agent_sdk)
+        status["framework"] = "openai_agents"
+        status["sdk_cooling_down"] = time.time() < self._sdk_disabled_until
+        status["framework_ready"] = ready
+        status["framework_error"] = self.sdk_error
+        status["product_loop"]["agent_framework"] = "openai_agents"
+        status["product_loop"]["framework_ready"] = ready
+        status["product_loop"]["sdk"] = "openai-agents"
+        if self.sdk_error:
+            status["product_loop"]["framework_error"] = self.sdk_error
+        return status
 
 
 class LangGraphAgentRuntime(MultiAgentRuntime):
@@ -596,6 +741,13 @@ def create_runtime_from_env() -> MultiAgentRuntime | HeuristicAgentRuntime:
     if config.mode == "heuristic":
         return HeuristicAgentRuntime()
     framework = (config.framework or "direct").lower()
+    if framework in {"openai_agents", "openai-agent", "agents", "sdk"}:
+        try:
+            return OpenAIAgentsRuntime(config=config)
+        except RuntimeError:
+            if config.require_llm:
+                raise
+            return MultiAgentRuntime(config=config, framework="direct_fallback")
     if framework in {"langgraph", "lg"}:
         try:
             return LangGraphAgentRuntime(config=config)

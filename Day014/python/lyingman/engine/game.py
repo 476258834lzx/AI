@@ -71,6 +71,9 @@ class WerewolfGame:
     cupid_done: bool = False
     wild_child_done: bool = False
     current_subject_id: Optional[int] = None
+    death_shot_queue: list[int] = field(default_factory=list)
+    death_shot_resume: str = "night"
+    death_shot_resume_subject_id: Optional[int] = None
     badge_transfer_resume: str = "night"
     death_causes: dict[int, DeathCause] = field(default_factory=dict)
     bomber_win_pending: bool = False
@@ -263,7 +266,7 @@ class WerewolfGame:
             if expected_actor is not None:
                 if action.actor_id != expected_actor:
                     return f"actor {action.actor_id} cannot act in phase {self.phase.value}; expected {expected_actor}"
-                if self.phase not in {Phase.LAST_WORDS, Phase.BADGE_TRANSFER} and not self.players[expected_actor].alive:
+                if self.phase not in {Phase.LAST_WORDS, Phase.BADGE_TRANSFER, Phase.DEATH_SHOT} and not self.players[expected_actor].alive:
                     return "actor is dead"
             elif action.actor_id is not None and action.actor_id not in self.players:
                 return f"unknown actor: {action.actor_id}"
@@ -276,7 +279,11 @@ class WerewolfGame:
         if self.phase == Phase.SHERIFF_ELECTION:
             required = set(self._public_required_actor_ids())
             alive_ids = {player.id for player in self.alive_players()}
+            self._ensure_public_action_state()
+            allow_public_duplicates = bool(action.extra.get("force_resolve") or action.extra.get("auto_fill"))
             if action.actor_id is not None:
+                if action.actor_id in self.public_action_choices and not allow_public_duplicates:
+                    return f"public action already submitted by actor {action.actor_id}"
                 if action.actor_id not in required:
                     return f"invalid sheriff election actor: {action.actor_id}"
                 selected = set(action.target_ids)
@@ -294,19 +301,30 @@ class WerewolfGame:
         if self.phase == Phase.SHERIFF_VOTE:
             voters = set(self._public_required_actor_ids())
             candidates = set(self.sheriff_candidate_ids)
+            self._ensure_public_action_state()
+            allow_public_duplicates = bool(action.extra.get("force_resolve") or action.extra.get("auto_fill"))
             if action.actor_id is not None:
+                if action.actor_id in self.public_action_choices and not allow_public_duplicates:
+                    return f"public action already submitted by actor {action.actor_id}"
                 if action.actor_id not in voters:
                     return f"invalid sheriff voter: {action.actor_id}"
                 target_id = action.votes.get(action.actor_id, action.target_id)
                 if target_id is not None and target_id not in candidates:
                     return f"invalid sheriff vote target: {target_id}"
                 return None
+            duplicate_voters = sorted(voter_id for voter_id in action.votes if voter_id in self.public_action_choices)
+            if duplicate_voters and not allow_public_duplicates:
+                return f"public action already submitted by actor {duplicate_voters[0]}"
             return self._validate_votes(action.votes, voters, candidates, "sheriff")
 
         if self.phase == Phase.DAY_VOTE:
             alive_ids = {p.id for p in self.alive_players()}
             voters = set(self._public_required_actor_ids())
+            self._ensure_public_action_state()
+            allow_public_duplicates = bool(action.extra.get("force_resolve") or action.extra.get("auto_fill"))
             if action.actor_id is not None:
+                if action.actor_id in self.public_action_choices and not allow_public_duplicates:
+                    return f"public action already submitted by actor {action.actor_id}"
                 if action.actor_id not in voters:
                     return f"invalid exile voter: {action.actor_id}"
                 target_id = action.votes.get(action.actor_id, action.target_id)
@@ -314,6 +332,8 @@ class WerewolfGame:
                     return f"invalid exile target: {target_id}"
                 return None
             for voter_id, target_id in action.votes.items():
+                if voter_id in self.public_action_choices and not allow_public_duplicates:
+                    return f"public action already submitted by actor {voter_id}"
                 if voter_id not in voters:
                     return f"invalid exile voter: {voter_id}"
                 if target_id not in alive_ids or target_id == voter_id:
@@ -371,6 +391,7 @@ class WerewolfGame:
             Phase.FLUTIST_CHARM: self._handle_flutist_charm,
             Phase.HUNTER_CHOICE: self._handle_hunter_choice,
             Phase.NIGHT_SETTLE: self._handle_night_settle,
+            Phase.DEATH_SHOT: self._handle_death_shot,
             Phase.SHERIFF_ELECTION: self._handle_sheriff_election,
             Phase.SHERIFF_SPEECH: self._handle_sheriff_speech,
             Phase.SHERIFF_VOTE: self._handle_sheriff_vote,
@@ -747,7 +768,12 @@ class WerewolfGame:
             self.events.append(GameEvent(self.day, "night", "昨夜死亡：" + "、".join(str(pid) for pid in sorted(deaths))))
         else:
             self.events.append(GameEvent(self.day, "night", "昨夜是平安夜。"))
-        if self.sheriff_id is not None and self.sheriff_id in deaths:
+        if self._enter_death_shot_if_pending("night"):
+            return
+        self._resume_after_night_settle()
+
+    def _resume_after_night_settle(self) -> None:
+        if self.sheriff_id is not None and not self.players[self.sheriff_id].alive:
             self.current_subject_id = self.sheriff_id
             self.badge_transfer_resume = "day"
             self.phase = Phase.BADGE_TRANSFER
@@ -787,14 +813,75 @@ class WerewolfGame:
                     pending.append(target_id)
             if player.role == RoleType.BOMBER:
                 self._queue_bomber_explosion(pid, cause, death_causes, pending)
-            shot_target_id = self.night.death_shot_target_ids.get(pid)
-            if player.meta.can_shoot_on_death and cause != DeathCause.WITCH_POISON and shot_target_id is not None:
-                if shot_target_id in self.players and self.players[shot_target_id].alive:
-                    death_causes.setdefault(shot_target_id, DeathCause.HUNTER_SHOT)
-                    pending.append(shot_target_id)
+            self._queue_death_shot_if_allowed(player, cause)
         if any(self.players[pid].role == RoleType.BOMBER for pid in applied) and not any(p.alive for p in self.players.values()):
             self.bomber_win_pending = True
         return applied
+
+    def _queue_death_shot_if_allowed(self, player: Player, cause: DeathCause) -> None:
+        if not player.meta.can_shoot_on_death:
+            return
+        if cause == DeathCause.WITCH_POISON:
+            return
+        if player.role == RoleType.WOLF_KING and cause == DeathCause.SELF_DESTRUCT:
+            return
+        if player.id in self.resources.death_shot_used_ids or player.id in self.death_shot_queue:
+            return
+        self.death_shot_queue.append(player.id)
+        self.events.append(GameEvent(self.day, "death_shot", f"{player.id} 可发动死亡开枪。", public=False))
+
+    def _enter_death_shot_if_pending(self, resume: str, subject_id: Optional[int] = None) -> bool:
+        self.death_shot_queue = [
+            pid for pid in self.death_shot_queue
+            if pid in self.players
+            and pid not in self.resources.death_shot_used_ids
+            and any(player.alive and player.id != pid for player in self.players.values())
+        ]
+        if not self.death_shot_queue:
+            return False
+        if self.phase != Phase.DEATH_SHOT:
+            self.death_shot_resume = resume
+            self.death_shot_resume_subject_id = subject_id
+        self.current_subject_id = self.death_shot_queue[0]
+        self.phase = Phase.DEATH_SHOT
+        return True
+
+    def _handle_death_shot(self, action: GameAction) -> None:
+        shooter_id = self.current_subject_id
+        if shooter_id is None:
+            self._resume_after_death_shot()
+            return
+        if shooter_id in self.death_shot_queue:
+            self.death_shot_queue.remove(shooter_id)
+        self.resources.death_shot_used_ids.add(shooter_id)
+        candidates = self.abilities.target_candidates(shooter_id)
+        target_id = action.target_id if action.target_id in candidates and action.action_type != "skip" else None
+        if target_id is None:
+            preferred_target_id = self.night.death_shot_target_ids.get(shooter_id)
+            if action.action_type != "skip" and preferred_target_id in candidates:
+                target_id = preferred_target_id
+        if target_id is not None:
+            self._apply_deaths({target_id}, DeathCause.HUNTER_SHOT)
+            self.events.append(GameEvent(self.day, "death_shot", f"{shooter_id} 死亡开枪带走 {target_id}。"))
+        else:
+            self.events.append(GameEvent(self.day, "death_shot", f"{shooter_id} 放弃死亡开枪。"))
+        if self._enter_death_shot_if_pending(self.death_shot_resume, self.death_shot_resume_subject_id):
+            return
+        self._resume_after_death_shot()
+
+    def _resume_after_death_shot(self) -> None:
+        resume = self.death_shot_resume
+        subject_id = self.death_shot_resume_subject_id
+        self.death_shot_resume = "night"
+        self.death_shot_resume_subject_id = None
+        self.current_subject_id = None
+        if resume == "night":
+            self._resume_after_night_settle()
+        elif resume == "last_words":
+            self.current_subject_id = subject_id
+            self.phase = Phase.LAST_WORDS
+        else:
+            self._advance_to_next_night()
 
     def _queue_bomber_explosion(
         self,
@@ -1016,6 +1103,8 @@ class WerewolfGame:
         self._apply_deaths({player_id}, DeathCause.VOTE)
         self.current_subject_id = player_id
         self.events.append(GameEvent(self.day, "vote", f"{player_id} 被放逐出局。"))
+        if self._enter_death_shot_if_pending("last_words", player_id):
+            return
         self.phase = Phase.LAST_WORDS
 
     def _handle_last_words(self, action: GameAction) -> None:
@@ -1068,6 +1157,8 @@ class WerewolfGame:
             self._assign_sheriff(None)
             self.sheriff_done = True
             self.events.append(GameEvent(self.day, "sheriff", "狼人警长阶段自爆，警徽流失。"))
+        if self._enter_death_shot_if_pending("next_night"):
+            return True
         self._check_winner()
         if self.phase != Phase.GAME_OVER:
             self._advance_to_next_night()
@@ -1080,13 +1171,16 @@ class WerewolfGame:
             return False
         self.resources.knight_used_ids.add(player_id)
         if self.camps.effective_camp(target_id) == Camp.WOLF:
+            dead_id = target_id
             self._apply_deaths({target_id}, DeathCause.VOTE)
-            self.current_subject_id = target_id
             self.events.append(GameEvent(self.day, "knight", f"骑士 {player_id} 决斗命中，{target_id} 出局。"))
         else:
+            dead_id = player_id
             self._apply_deaths({player_id}, DeathCause.VOTE)
-            self.current_subject_id = player_id
             self.events.append(GameEvent(self.day, "knight", f"骑士 {player_id} 决斗失败，自己出局。"))
+        self.current_subject_id = dead_id
+        if self._enter_death_shot_if_pending("last_words", dead_id):
+            return True
         self.phase = Phase.LAST_WORDS
         return True
 
@@ -1104,7 +1198,7 @@ class WerewolfGame:
         self._enter_night(first=False)
 
     def _check_winner(self) -> None:
-        if self.phase == Phase.GAME_OVER:
+        if self.phase in {Phase.GAME_OVER, Phase.DEATH_SHOT}:
             return
         result = self.win_conditions.check()
         if result.winner:

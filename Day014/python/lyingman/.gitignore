@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+build_log.txt
+debug_log*.txt
+refactory_log.txt
+auto_debug.txt
+lyingman/replay_data/
+lyingman/web/node_modules/
+lyingman/web/*.tsbuildinfo

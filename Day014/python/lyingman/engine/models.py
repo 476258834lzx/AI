@@ -45,6 +45,7 @@ class Phase(str, Enum):
     FLUTIST_CHARM = "flutist_charm"
     HUNTER_CHOICE = "hunter_choice"
     NIGHT_SETTLE = "night_settle"
+    DEATH_SHOT = "death_shot"
     SHERIFF_ELECTION = "sheriff_election"
     SHERIFF_SPEECH = "sheriff_speech"
     SHERIFF_VOTE = "sheriff_vote"
@@ -260,6 +261,7 @@ class GameResources:
     flutist_muted_vote_ids: set[int] = field(default_factory=set)
     knight_used_ids: set[int] = field(default_factory=set)
     seer_results: dict[int, str] = field(default_factory=dict)
+    death_shot_used_ids: set[int] = field(default_factory=set)
 
 
 @dataclass(slots=True)

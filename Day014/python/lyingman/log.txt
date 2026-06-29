@@ -1,0 +1,560 @@
+2026-06-29 00:00 第一轮基线与计划
+- 方案对照：技术方案要求确定性 Python 引擎 + 可插拔 Agent Runtime + FastAPI + Web 控制台 + 复盘。本轮先补可运行闭环：OpenAI Agents SDK runtime、对局模式元数据、服务端公共动作、内存复盘 API、内置 Web 控制台可观战/游玩。
+- 规则对照：现有引擎已覆盖 5-15 人配置、屠城/屠边、警徽、狼人自爆、丘比特/野孩子/炸弹人/吹笛人/恶灵骑士等核心规则。本轮不重写规则，只补恋人身份私信与输出泄露保护，避免偏离规则文档。
+- 当前测试：安装 pytest/fastapi/uvicorn/openai-agents 后运行 python -m pytest -q，55 passed，1 failed。失败点为 UI 测试期望页面出现 vLLM 文案；CLI demo 可用 heuristic fallback 跑完 5 人局。
+- 环境处理：按权限安装缺失依赖 pytest、fastapi、uvicorn[standard]、openai-agents；未绕过依赖。vLLM 当前未连接，CLI 状态显示 127.0.0.1:8000/v1 connection refused。
+- 下一步修改：先接入 OpenAI Agents SDK + vLLM-compatible OpenAIChatCompletionsModel，再补 API mode/human/replay/health，最后修 UI 公共阶段真实提交与测试。
+
+2026-06-29 00:01 修改：OpenAI Agents SDK runtime 与输出 guardrail
+- 方案对照：实现技术方案要求的 OpenAI Agents SDK runtime，使用 OpenAIChatCompletionsModel 指向 OpenAI-compatible vLLM endpoint，不使用 hosted tools 或 tool calling 控制游戏动作。
+- 规则对照：Agent 仍只输出 AgentDecision，目标候选和死亡/胜负结算继续由确定性引擎校验，未让 LLM 越权改规则。
+- 安全处理：新增 guard_agent_text，清理 <think> 并替换明显身份泄露短语，避免狼人/秘密身份泄露进入发言、memory 或复盘。
+- 工具说明：apply_patch 更新已有文件被 bwrap 拦截，改用提权 Python 精确字符串替换，仅修改 runtime/export 文件。
+- 待测：补充 SDK runtime/guardrail 单元测试后运行 pytest。
+
+2026-06-29 00:02 修改：API 对局元数据、health 与内存复盘
+- 方案对照：新增 mode/human_player_id 会话元数据、/health、/games/{id}/timeline、/games/{id}/replay/{state_seq}，复盘记录公共/上帝/玩家私有视角快照。
+- 规则对照：复盘只读取每步状态，不改变引擎规则；实时 read 支持 viewer_id/reveal，游玩模式默认锁定真人 0 号。
+- 集成策略：保留 GameManager 和 WerewolfGame，不引入数据库；内存时间线满足当前观战/游玩/复盘闭环，后续可替换为 JSONL/SQLite。
+- 待测：API 创建、step、auto-step、timeline、replay、health。
+
+2026-06-29 00:03 修改：内置 Web 控制台公共动作与 vLLM 状态
+- 方案对照：Web 页面继续作为当前可运行控制台，展示 AI runtime/vLLM 状态，创建对局时提交 play/spectator 模式。
+- 规则对照：公共上警/投票阶段的真人选择现在通过 /step 写入服务端 public_action_choices，AI 后续只补齐其他玩家，不覆盖真人选择。
+- 测试点：UI 含 vLLM 文案；公共阶段提交后 public_action_status 应出现真人已提交。
+
+2026-06-29 00:04 修改：恋人私有身份信息
+- 方案对照：仍由 engine snapshot 统一生成玩家私有视角，Agent 和 UI 从 snapshot 读取，不新增旁路信息。
+- 规则对照：丘比特链子规则要求恋人互相知道对方身份；private_message 现在展示恋人编号和身份。
+- 测试点：新增 test_lovers_know_each_other_identity。
+
+2026-06-29 00:05 测试：第一轮完整回归
+- 结果：python -m pytest -q 通过，62 passed，1 个 StarletteDeprecationWarning，11 subtests passed。
+- 方案对照：engine/agent/api/ui 最小闭环测试均通过，下一步进行真实 Web 服务冒烟。
+- 规则对照：规则测试 38 passed，11 subtests passed；新增恋人身份可见测试通过。
+
+2026-06-29 00:06 冒烟：Web 观战/游玩/复盘闭环
+- 启动：8080 被占用，改用 8091。为避免未启动 vLLM 导致每步等待 SDK 网络超时，当前演示服务用 LYINGMAN_AGENT_RUNTIME=heuristic 启动。
+- 观战模式：POST /games mode=spectator 后 /auto-step max_steps=80 跑到 game_over；timeline 22 条，/replay/{seq}?view=god 可读。
+- 游玩模式：POST /games mode=play human_player_id=0 后 /auto-step stop_for_human=true 停在 waiting_for_human_action，阶段 seer_check。
+- 方案对照：Web 页面可创建观战/游玩，自动推进，查看复盘；vLLM/SDK 接入代码已在 runtime 中，可用环境变量切换。
+- 规则对照：冒烟通过确定性引擎推进，胜负由 engine 判定，真人停点由当前行动者/公共行动状态决定。
+
+2026-06-29 00:07 修改与测试：SDK vLLM health gate
+- 方案对照：OpenAI Agents SDK 仍为默认 runtime；未启动 vLLM 且 LYINGMAN_REQUIRE_LLM=0 时先查 /models，失败后进入冷却并快速 heuristic fallback。
+- 规则对照：该修改仅影响 Agent runtime 可用性，不改变任何规则/阶段/胜负结算。
+- 结果：tests/test_agent_runtime.py 15 passed；python -m pytest -q 63 passed，1 warning，11 subtests passed；CLI 5 人局约 2 秒跑完。
+
+2026-06-29 00:08 冒烟：OpenAI Agents SDK + torch/vLLM 真实闭环
+- 环境：按用户说明使用 torch conda 环境运行 start_vllm.sh；/v1/models 返回模型 /data/Workspace/models/Qwen/Qwen3-8B。
+- 修改：OpenAIAgentsRuntime 的 decide_many 改为顺序调用，避免单卡 vLLM + SDK client 并发时偶发 Connection error；规则层不变。
+- 观战模式：8092 服务以 LYINGMAN_REQUIRE_LLM=1 + openai_agents 启动，5 人观战局 auto-step 跑到 game_over，winner=wolf，39 次 LLM 决策，0 fallback，timeline 31 条。
+- 游玩模式：5 人 play human_player_id=0 自动推进停在 waiting_for_human_action / guardian_protect，44 次累计 LLM 决策，0 fallback。
+- 方案对照：OpenAI Agents SDK 通过 OpenAIChatCompletionsModel 接入本地 vLLM；Web 可在 8092 进行真实 AI agent 观战/游玩测试。
+
+2026-06-29 00:09 续跑审计：目标完成证据复核
+- 当前状态：vLLM 8000 /v1/models 在线，模型 id 为 /data/Workspace/models/Qwen/Qwen3-8B；8092 /health 显示 runtime=multi_agent、framework=openai_agents、require_llm=true、vllm_ready=true。
+- 新观战冒烟：5 人 spectator 局 ae18ee340395 跑到 game_over，winner=wolf，llm_decision_count=81，fallback_count=0，timeline_len=29，replay_seq=0 可读。
+- 新游玩冒烟：5 人 play 局 9f33973f449b 自动推进 4 步，停在 waiting_for_human_action / guardian_protect，human_player_id=0，llm_decision_count=86，fallback_count=0。
+- 测试：python -m pytest -q 再次通过，63 passed，1 warning，11 subtests passed。
+
+2026-06-29 00:10 续改计划：P0 游玩模式实时边界
+- 方案对照：技术方案要求实时游玩保护隐藏信息，复盘开放公共/上帝/任意玩家视角；当前审查发现 live play 可通过 viewer_id/reveal/reveal endpoint 绕过，需要服务端强约束。
+- 规则对照：狼人杀隐藏身份是核心规则，真人玩家只应看到自己和规则允许的信息；非真人 AI 行动由 /auto-step 推进，/step 不应允许真人替其他玩家提交。
+- 测试先行：先新增 API 测试覆盖 play 局实时视角锁定、/reveal 禁止、非真人 actor 提交拒绝，再实现路由策略。
+- 工具说明：apply_patch 读取 log.txt 被 bwrap 拦截，按备用方案使用提权 Python 只追加本文件日志，不绕过项目依赖或测试。
+
+2026-06-29 00:11 测试：P0 API 安全测试先行
+- 方案对照：新增测试验证 play 实时固定真人视角、未结束不可 reveal、/step 不可替非真人 actor 提交，均对应技术方案 3.2 的实时隐藏信息边界。
+- 规则对照：隐藏身份和行动归属属于狼人杀基础约束；测试不依赖具体角色随机座位，只断言非真人身份不泄露、非真人动作不被真人提交。
+- 当前结果：pytest -q tests/test_api_routes.py -k play_mode_* 预期失败 3 条；失败点为缺 viewer_id 回显、/reveal 返回 200、非真人 actor=1 提交被 accepted。
+
+2026-06-29 00:12 修改：play 模式服务端强边界
+- 方案对照：/games live read 在 play 未结束时强制使用 session.human_player_id，reveal=true、/reveal、非授权 replay 视角返回 403；game_over 后允许复盘视角。
+- 规则对照：隐藏身份不再可由 viewer_id/reveal 绕过；/step 和 legacy /actions 在 play 未结束时只接受真人自己的个人行动或公共投票选择，AI 仍由 /auto-step 推进。
+- 测试结果：新增 3 条 API 安全测试通过，覆盖固定真人视角、未结束禁止揭示、非真人 actor 提交拒绝且 state_seq 不变。
+
+2026-06-29 00:13 测试：公共阶段重复提交先行
+- 方案对照：技术方案要求游玩模式公共投票/报名由真人提交一次，AI 补齐其他玩家；重复提交若推进 state_seq 会造成 UI 与服务端状态不一致。
+- 规则对照：警长报名、警下投票、日常投票每个玩家每阶段只有一次有效选择；重复提交不应改票或制造新状态。
+- 当前结果：新增 test_public_day_vote_duplicate_single_submission_is_rejected_without_advancing 预期失败；现实现第二次提交仍 accepted。
+
+2026-06-29 00:14 修改：公共阶段重复提交校验
+- 方案对照：服务端 public_action_status 成为真人公共选择的唯一可信状态；重复提交返回 rejected，不再推进 state_seq，便于 UI 刷新后保持已提交状态。
+- 规则对照：每名玩家在警长报名/警下投票/日常投票每阶段只有一次有效选择；AI auto_fill 不覆盖真人既有选择。
+- 测试结果：公共重复提交及相关公共投票测试通过，4 passed。
+
+2026-06-29 00:15 修改：UI 同步实时游玩边界
+- 方案对照：UI 在 play 未结束时锁定真人视角、禁止切观战/揭示身份，game_over 后保留复盘入口；公共阶段显示以后端 public_action_status 为准。
+- 规则对照：前端只提交当前真人自己的公共投票/报名，不再携带其他玩家票型，避免越权或改票错觉。
+- 测试结果：API/UI 测试通过，13 passed，覆盖页面文案、play API 权限和公共状态。
+
+2026-06-29 00:16 验证：全量测试与真实 vLLM/Web 冒烟
+- 测试结果：python -m pytest -q 通过，67 passed，1 warning，11 subtests passed。
+- 真实服务：重启 8092 加载最新代码，LYINGMAN_REQUIRE_LLM=1，LYINGMAN_AGENT_RUNTIME=openai_agents，vLLM 8000 /v1/models 在线。
+- Play 冒烟：创建 play human_player_id=0，尝试 viewer_id=1 被锁回 viewer_id=0，未结束 /reveal 返回 403；非真人 /step 返回 403；自动推进停在 waiting_for_human_action / seer_check，viewer_id=0。
+- Spectator 冒烟：创建观战局并 auto-step 1 步，OpenAI Agents SDK 通过 vLLM 产生 LLM 决策，llm_decision_count=2，fallback_count=0。
+- 方案对照：OpenAI Agents SDK + vLLM AI agent player 推理、观战模式、游玩模式、实时隐藏信息边界和 Web 页面入口均可测试；本轮未引入新的依赖或绕过环境。
+
+2026-06-30 00:17 续改计划：补复盘时间线页面
+- 方案对照：技术方案明确要求复盘模式支持公共视角、上帝视角、任意玩家私有视角，并按 state_seq 时间线回看；当前只有 /timeline 与单个 /replay/{seq}，UI 没有复盘时间线面板。
+- 规则对照：复盘读取已记录快照，不改变阶段、投票、死亡或胜负规则；实时 play 仍保护隐藏信息，game_over 后开放复盘。
+- 测试先行：新增 /games/{id}/replay 列表 API 测试，以及 UI 包含复盘时间线/视角切换/回到实时的静态测试。
+
+2026-06-30 00:18 测试：复盘时间线测试先行
+- 方案对照：新增测试要求 /games/{id}/replay 返回完整 timeline，每个节点标注 public/god/players 可用视角；UI 页面包含复盘时间线、复盘视角、加载复盘快照、回到实时。
+- 规则对照：测试只读取已记录状态，不改变任何游戏规则；观战局用于验证复盘开放视角。
+- 当前结果：pytest -k replay_list or ui_page 预期失败 2 条；失败点为 /games/{id}/replay 404、UI 缺少复盘时间线文案。
+
+2026-06-30 00:19 修改：复盘列表 API 与 UI 时间线
+- 方案对照：新增 GET /games/{id}/replay 返回完整 replay timeline，每个 state_seq 标注 public/god/player 可用视角；右侧记录区新增“复盘”标签，可加载复盘快照并回到实时。
+- 规则对照：复盘只读取 _record_replay 保存的公共/上帝/玩家快照，不改变引擎状态；实时 play 的隐藏信息边界仍由后端策略保护。
+- 测试结果：复盘 API/UI 定向测试通过，2 passed，12 deselected，1 warning。
+
+2026-06-30 00:20 验证：复盘闭环回归与真实 Web 冒烟
+- 测试结果：python -m pytest -q 通过，68 passed，1 warning，11 subtests passed。
+- 真实服务：重启 8092 加载最新代码，/health 显示 runtime=multi_agent、framework=openai_agents、vllm_ready=true、fallback=disabled。
+- UI 冒烟：/ui 页面包含复盘时间线、加载复盘快照、回到实时控件。
+- Replay 冒烟：创建 spectator 局 420de86204d3，auto-step 1 步后 /games/{id}/replay 返回 2 个状态，/replay/{seq}?view=god 返回 god 视角；llm_decision_count=2，fallback_count=0。
+- 方案对照：复盘模式从单点 API 扩展到 Web 可操作时间线，支持按 state_seq 加载 public/god/player 快照，进一步接近技术方案的 /replay/:gameId 要求。
+
+2026-06-30 00:21 续改计划：Agent 决策摘要进入复盘
+- 方案对照：技术方案 3.3 要求复盘能查看 Agent 决策摘要；当前 replay timeline 只有 action/result，没有 LLM/heuristic 的 source、reason、content 摘要。
+- 规则对照：Agent 决策摘要只用于解释，不参与死亡、投票、胜负计算；动作仍进入 GameAction 后由确定性引擎校验。
+- 测试先行：新增测试要求 auto-step 后 /games/{id}/replay 的非初始节点包含 agent_decision 摘要。
+
+2026-06-30 00:22 测试：Agent 决策摘要红测
+- 方案对照：新增 test_replay_timeline_includes_agent_decision_summary，要求 replay timeline 展示 agent_decision。
+- 规则对照：测试仍只检查解释性字段，不要求引擎采用 Agent reason 决定规则。
+- 当前结果：测试预期失败；timeline 中 action 存在，但缺少 agent_decision 字段。
+
+2026-06-30 00:23 修改：Agent 决策摘要接入 replay/UI
+- 方案对照：AgentDecision.to_action 写入 extra.agent_decision；公共上警/投票批量动作写入 extra.agent_decisions；_record_replay 将摘要保存到 timeline，/replay 列表返回 agent_decision。
+- 规则对照：摘要只用于复盘解释，动作仍由 GameAction 进入 deterministic engine 校验；摘要内容通过 guard_agent_text 清洗，不保存模型原始 <think>。
+- UI 对照：右侧新增 AI决策 标签，复盘时间线节点出现 AI摘要 标记，可查看 actor/source/action/target/content/reason。
+- 测试结果：test_replay_timeline_includes_agent_decision_summary 通过，1 passed，14 deselected，1 warning。
+
+2026-06-30 00:24 验证：Agent 决策摘要回归与真实 vLLM 冒烟
+- 测试结果：API/UI 测试 15 passed；全量 python -m pytest -q 通过，69 passed，1 warning，11 subtests passed。
+- 真实服务：重启 8092 加载最新代码，/health 显示 openai_agents + vLLM ready，fallback disabled。
+- 冒烟结果：创建 spectator 局 984b231bc0ee，auto-step 1 步后 /replay timeline_len=2，agent_decision_sample.source=llm，包含 actor_id/action_type/target/content/reason；llm_decision_count=2，fallback_count=0。
+- 方案对照：复盘现可查看事件、发言、票型、夜晚、狼聊、AI 决策摘要与 state_seq 视角快照；进一步满足技术方案 3.3 复盘要求。
+
+2026-06-30 00:25 测试计划：死亡开枪规则红测
+- 方案对照：技术方案要求 Python 确定性引擎负责规则、阶段、死亡结算；当前猎人/狼王死亡开枪仍偏简化，需在引擎层补完整阶段而不是交给 Agent 自行解释。
+- 规则对照：规则文档要求猎人死亡可开枪、被女巫毒死不能开枪；狼王被动死亡可带走一名玩家，自爆不能开枪；白狼王自爆单独带人。
+- 测试先行：新增猎人夜死进入死亡开枪并可击杀、猎人被毒不进入开枪、狼王被票出进入开枪且自爆不开枪 3 条红测。
+- 工具说明：子 agent 新建因线程并发额度已满失败，本轮由主线程继续推进；date 在沙箱 bwrap 下失败，日志沿用环境日期。
+
+2026-06-30 00:26 修改：死亡开枪模型与能力入口
+- 方案对照：在 engine models/resolvers 层新增 death_shot 阶段与死亡开枪使用标记，仍由确定性引擎发布行动者和候选目标。
+- 规则对照：猎人/狼王的死亡开枪成为正式行动阶段，目标候选仅为存活玩家；私有信息展示死亡开枪是否已使用。
+- 待测：当前仅完成模型/能力入口，下一步接入 game.py 结算恢复流程后运行红测。
+
+2026-06-30 00:27 修改：死亡开枪阶段接入引擎状态机
+- 方案对照：死亡开枪由 WerewolfGame 状态机统一排队、暂停、恢复，Agent 只提交结构化目标，死亡与胜负仍由确定性引擎裁决。
+- 规则对照：猎人/狼王死亡后进入 death_shot；女巫毒死不入队；狼王自爆不入队；白狼王自爆仍按原规则直接带目标。
+- 流程对照：death_shot 结束后恢复到夜晚后的警长/白天流程，或白天出局后的遗言/警徽移交流程；胜负判定在开枪窗口结束后执行。
+- 待测：运行新增 death_shot 定向测试验证红测转绿。
+
+2026-06-30 00:28 测试调整：死亡开枪恢复流程用双狼局验证
+- 方案对照：测试目标是验证 death_shot 结束后状态机能恢复原流程，不应被“最后一狼死亡立即好人胜利”的胜负规则干扰。
+- 规则对照：单狼被猎人枪杀时所有狼人已出局，按规则应直接好人胜利；因此将恢复流程用例调整为双狼局，保留一名狼人以验证继续进入警长竞选。
+- 当前结果：上轮 death_shot 定向测试 2 passed、1 failed，失败原因为测试预期与好人胜利条件冲突。
+
+2026-06-30 00:29 测试：游玩模式死亡开枪停点
+- 方案对照：技术方案要求游玩模式真人只在轮到自己行动时提交；真人死亡后的猎人/狼王 death_shot 仍是本人特殊行动，auto-step 必须停给真人。
+- 规则对照：死亡开枪阶段允许已死亡的猎人/狼王选择存活目标；这不是普通死亡后的不可行动状态。
+- 测试先行：新增 API 测试创建真人猎人局，推进到 death_shot 后要求 stop_reason=waiting_for_human_action 且 target_candidates 可见。
+
+2026-06-30 00:30 修改：API 真人停点支持 death_shot
+- 方案对照：auto-step 的 stop_for_human 与引擎行动者保持一致，death_shot 虽然行动者已死亡，但仍属于真人可操作窗口。
+- 规则对照：猎人/狼王死亡开枪是死亡后的主动选择，不能被 human_dead 停因吞掉，也不能在游玩模式下自动替真人开枪。
+- 测试反馈：新增 API 用例初跑失败，原因是 stop_for_human=false 会让 AI 代走 death_shot；下一步调整测试为直接构造 death_shot 状态验证停点。
+
+2026-06-30 00:31 测试调整：API death_shot 停点固定引擎状态
+- 方案对照：API 用例聚焦 stop_for_human 与 live play 视角锁定，不再依赖随机座位或 LLM 自动动作推进到死亡开枪。
+- 规则对照：测试直接使用引擎夜晚结算制造真人猎人 death_shot，验证已死亡真人仍能获得目标候选并等待操作。
+- 待测：重新运行 API death_shot/UI 定向测试。
+
+2026-06-30 00:32 修改：Agent/UI 同步 death_shot 阶段
+- 方案对照：Agent Runtime 的阶段标签、heuristic fallback、LLM 输出校正规则均识别 death_shot，Web 控制台也展示死亡开枪阶段与提交按钮文案。
+- 规则对照：death_shot 目标仍来自引擎 target_candidates；前端只是显示与提交，不自行判断可击杀对象。
+- 待测：API/UI 定向测试需覆盖页面出现死亡开枪、真人 death_shot 停点。
+
+2026-06-30 00:33 测试：UI death_shot 静态覆盖
+- 方案对照：前端控制台必须覆盖新增引擎阶段，避免 Web 试玩中出现未知阶段或无法提交动作。
+- 规则对照：页面展示“死亡开枪/确认死亡开枪”，对应猎人/狼王死亡后的合法提交窗口。
+- 待测：运行 API/UI 定向测试。
+
+2026-06-30 00:34 测试结果：death_shot API/UI 定向通过
+- 结果：python -m pytest -q tests/test_api_routes.py -k 'death_shot or ui_page' 通过，2 passed，14 deselected，1 warning。
+- 方案对照：游玩模式真人 death_shot 停点、UI death_shot 展示均已覆盖。
+- 规则对照：已死亡猎人/狼王在 death_shot 阶段仍可操作，符合死亡开枪规则；普通死亡仍保持 human_dead 停因。
+
+2026-06-30 00:35 测试结果：规则/API/Agent 回归通过
+- 规则测试：python -m pytest -q tests/test_engine_rules.py 通过，42 passed，11 subtests passed。
+- API/Agent 测试：python -m pytest -q tests/test_api_routes.py tests/test_agent_runtime.py 通过，31 passed，1 warning。
+- 方案对照：death_shot 已从引擎扩展到 API、Agent、UI，不偏离“确定性引擎裁决 + Agent 提议 + Web 操作”的技术方案。
+- 规则对照：猎人/狼王死亡开枪、毒死禁枪、狼王自爆禁枪、白狼王自爆带人均有测试保护。
+
+2026-06-30 00:36 测试结果：全量回归通过
+- 结果：python -m pytest -q 通过，73 passed，1 warning，11 subtests passed。
+- 方案对照：engine/agent/api/ui 全量测试均通过，death_shot 可集成到整体代码。
+- 规则对照：新增死亡开枪规则未破坏既有丘比特、野孩子、女巫、守卫、白痴、骑士、炸弹人、吹笛人、警徽、公共投票等规则测试。
+- 下一步：重启 Web 服务加载最新代码，连接 vLLM 做观战/游玩冒烟。
+
+2026-06-30 00:37 冒烟：真实 OpenAI Agents SDK + vLLM Web 服务
+- 服务状态：8092 以 LYINGMAN_REQUIRE_LLM=1、LYINGMAN_AGENT_RUNTIME=openai_agents、LYINGMAN_LLM_BASE_URL=http://127.0.0.1:8000/v1、LYINGMAN_LLM_MODEL=/data/Workspace/models/Qwen/Qwen3-8B 重启；/health 显示 framework=openai_agents、vllm_ready=true、fallback=disabled。
+- 观战冒烟：spectator 局 f55a2f9f7085 auto-step 2 步，replay_len=3，agent_decision_sources 包含 llm，llm_decision_count=3，fallback_count=0。
+- 游玩冒烟：play 局 4a0d1b3e1934 停在 waiting_for_human_action / wolf_chat，viewer_id=0；请求 viewer_id=1 被锁回 0，fallback_count=0。
+- 方案对照：OpenAI Agents SDK 接入本地 vLLM 推理，Web 页面可进行观战和游玩；实时隐藏信息边界仍有效。
+- 规则对照：本轮新增 death_shot 已通过全量测试，真实服务加载新代码后未影响观战/游玩入口。
+
+2026-06-30 00:38 服务：后台 Web 已重新映射到本机浏览器入口
+- 服务状态：vLLM PID 15348 继续监听 8000；Web PID 25121 监听 8092，/health 返回 openai_agents + vLLM ready + fallback disabled。
+- 浏览器入口：http://10.230.44.122:8092/ui；本机转发备用：http://127.0.0.1:8092/ui。
+- 方案对照：用户可通过 Web 页面创建观战模式和游玩模式；服务端使用 OpenAI Agents SDK 连接本地 vLLM。
+- 规则对照：本轮 death_shot 新规则已集成到后台服务，并由 73 passed 全量测试保护。
+
+2026-06-30 00:39 测试计划：复盘持久化红测
+- 方案对照：技术方案 2 要求 replay/ 持久化模块，3.3 要求复盘保存足够视角数据；当前 API 主要依赖 GameSession.timeline 内存，服务重启或内存丢失后复盘不可证明。
+- 规则对照：持久化只保存已生成快照和 Agent 决策摘要，不参与阶段、死亡、投票、胜负计算，不改变狼人杀规则。
+- 测试先行：新增 API 测试要求清空内存 timeline 后仍能从持久化 store 恢复 replay 列表和指定 state_seq 上帝视角快照。
+
+2026-06-30 00:40 修改：新增 replay JSONL 持久化模块
+- 方案对照：新增 lyingman/replay/store.py 与 JsonlReplayStore，对应技术方案推荐的 replay/ 复盘/持久化模块。
+- 规则对照：store 只保存 API 已生成的 replay record，不解释规则、不重算状态、不影响 Agent 行动。
+- 工具说明：apply_patch 因 bwrap 读取失败，按备用方案用提权 Python 写入新文件；未绕过依赖或测试。
+- 待测：接入 API 后重跑复盘持久化红测。
+
+2026-06-30 00:41 修改：API 接入 replay JSONL store
+- 方案对照：_record_replay 同步写入 JsonlReplayStore，/timeline、/replay、/replay/{state_seq} 在内存 timeline 为空时从磁盘恢复；/health 暴露 replay_store backend 与目录。
+- 规则对照：API 仍读取已记录的 public/god/player 快照，实时 play 隐藏信息和复盘视角权限逻辑不变。
+- 待测：重跑 replay_survives_memory_timeline_loss 红测，随后 API/UI 与全量测试。
+
+2026-06-30 00:42 测试结果：复盘持久化红测通过
+- 结果：python -m pytest -q tests/test_api_routes.py -k 'replay_survives_memory_timeline_loss' 通过，1 passed，16 deselected，1 warning。
+- 方案对照：清空内存 timeline 后，/replay 与 /replay/{state_seq} 可从 JSONL store 恢复，复盘不再只依赖内存。
+- 规则对照：恢复的是已记录快照，未改变任何游戏规则或 Agent 决策。
+
+2026-06-30 00:43 测试结果：API/UI 回归通过
+- 结果：python -m pytest -q tests/test_api_routes.py 通过，17 passed，1 warning。
+- 方案对照：replay store 接入未破坏观战/游玩、复盘时间线、AI 决策摘要、death_shot UI/API 停点。
+- 规则对照：复盘持久化仍为只读记录层，服务端实时隐藏信息边界保持。
+- 下一步：运行全量测试。
+
+2026-06-30 00:44 测试结果：全量回归通过
+- 结果：python -m pytest -q 通过，74 passed，1 warning，11 subtests passed。
+- 方案对照：replay JSONL 持久化模块已通过全量测试，可集成到整体代码。
+- 规则对照：新增持久化层未影响死亡开枪、警徽、投票、夜晚结算、隐藏信息、Agent 决策等已有规则测试。
+- 下一步：重启 8092 Web 服务并做真实 vLLM/Web 冒烟。
+
+2026-06-30 00:45 冒烟：真实 vLLM/Web 复盘持久化闭环
+- 服务状态：8092 已重启为 PID 25904，/health 显示 openai_agents + vLLM ready + fallback disabled + replay_store backend=jsonl。
+- 观战冒烟：spectator 局 41ac4acb691e auto-step 2 步，replay_len=3，/replay/{seq}?view=god 可读。
+- 持久化证据：replay JSONL 文件 /data/Workspace/airelearn/Day014/python/lyingman/replay_data/41ac4acb691e.jsonl 存在，size=24324 bytes。
+- LLM 证据：llm_decision_count=3，fallback_count=0。
+- 方案对照：复盘从内存时间线升级为 JSONL 持久化模块，更接近技术方案 replay/ 要求；Web 观战/游玩入口继续可用。
+- 规则对照：持久化只保存快照与摘要，未改变确定性引擎规则。
+
+2026-06-30 00:46 测试计划：React/Vite 前端红测
+- 方案对照：技术方案 4 明确要求 React + Vite + TypeScript 前端，并由 FastAPI 托管构建产物；当前主要是 api/ui.py 内置 HTML，存在方案偏差。
+- 规则对照：前端迁移不改变规则引擎、Agent 推理、隐藏信息或复盘权限，只改变用户操作界面和静态资源托管。
+- 测试先行：新增测试要求 lyingman/web/package.json、vite.config.ts、src/App.tsx 存在，/app 返回 React root，/assets 构建资源可访问，/ui 继续作为调试页。
+
+2026-06-30 00:47 修改：新增 React/Vite/TypeScript 前端源码
+- 方案对照：新增 lyingman/web/package.json、vite.config.ts、tsconfig.json、src/App.tsx、src/main.tsx、src/styles.css，按技术方案建立 React + Vite + TypeScript 前端目录。
+- UI 对照：React 首屏就是高信息密度狼人杀控制台，包含观战模式、游玩模式、座位桌面、行动区、事件/发言/票型/夜晚/狼聊/AI决策/复盘时间线，不做 landing page。
+- 规则对照：前端只调用既有 API，不改引擎规则；实时 play 仍由服务端锁定真人视角。
+- 待测：安装依赖并 npm run build，随后接入 FastAPI /app 静态托管。
+
+2026-06-30 00:48 环境处理：前端依赖 Node 18 兼容
+- 环境结果：npm install 成功，但 latest Vite/@vitejs/plugin-react 警告要求 Node 20；npm run build 首次失败于 TypeScript 6 moduleResolution 配置。
+- 方案对照：未绕过前端构建，改为锁定 Vite 5.4.21、@vitejs/plugin-react 5.1.1、TypeScript 5.9.3，并将 moduleResolution 改为 Bundler，兼容本机 Node 18.19.1。
+- 规则对照：仅调整前端构建工具版本，不影响狼人杀规则。
+
+2026-06-30 00:49 构建与托管：React/Vite 前端 dist 接入 FastAPI
+- 构建结果：npm run build 成功，生成 web/dist/index.html、assets/index-*.css、assets/index-*.js。
+- 环境处理：安装 @types/react、@types/react-dom；将 @vitejs/plugin-react 降到 4.7.0 以兼容 Node 18，未绕过构建。
+- 方案对照：FastAPI create_app 挂载 /assets 并提供 /app 与 /app/{path} 返回 React 构建产物；/ui 仍保留为调试页。
+- 规则对照：仅新增静态托管，不改变 API 规则逻辑。
+- 待测：重跑 react_vite_frontend 定向测试、API/UI 回归、全量测试。
+
+2026-06-30 00:50 测试结果：React/Vite 前端托管红测通过
+- 结果：python -m pytest -q tests/test_api_routes.py -k 'react_vite_frontend' 通过，1 passed，17 deselected，1 warning。
+- 方案对照：测试证明 web/package.json、vite.config.ts、src/App.tsx 存在且 /app 返回 React root，/assets 构建资源可访问。
+- 规则对照：前端托管不影响规则层。
+
+2026-06-30 00:51 测试结果：API/UI 回归通过
+- 结果：python -m pytest -q tests/test_api_routes.py 通过，18 passed，1 warning。
+- 方案对照：React /app 托管、内置 /ui 调试页、观战/游玩/复盘/API 安全测试同时通过。
+- 规则对照：前端新增未破坏服务端规则边界。
+- 下一步：运行全量测试。
+
+2026-06-30 00:52 测试结果：全量回归通过
+- 结果：python -m pytest -q 通过，75 passed，1 warning，11 subtests passed。
+- 方案对照：React/Vite 前端、FastAPI 托管、复盘持久化、Agent runtime、规则引擎测试全部通过。
+- 规则对照：前端迁移未改变确定性规则；死亡开枪、隐藏视角、复盘权限等仍受测试保护。
+- 下一步：重启 8092 并验证 /app React 页面。
+
+2026-06-30 00:53 冒烟：React /app + OpenAI Agents SDK/vLLM 闭环
+- 服务状态：8092 已重启为 PID 26975，/health 显示 openai_agents、vLLM ready、replay_store=jsonl。
+- React 托管：/app 返回 id="root" 与 /assets 资源，首个 asset HTTP 200，size=210680 bytes。
+- 真实冒烟：spectator 局 a643ad08be8e auto-step 2 步，phase=witch_heal，replay_len=3，llm_decision_count=3，fallback_count=0。
+- 方案对照：React + Vite + TypeScript 前端已构建并由 FastAPI 托管，/ui 保留调试页；观战/游玩/复盘 API 与 vLLM 多 Agent 仍可用。
+- 规则对照：75 passed 全量测试证明前端迁移未破坏规则层。
+
+2026-06-30 00:54 测试计划：React 前端组件化红测
+- 方案对照：技术方案 4.3 要求 web/src/api、types、store/hooks、components 结构，当前 React 前端虽可运行但主要集中在 App.tsx，维护性与方案仍有偏差。
+- UI 对照：拆分后仍保持高信息密度控制台，不新增 landing page，不牺牲观战/游玩/复盘功能。
+- 规则对照：组件化只调整前端组织结构，不改变 API、Agent 或规则引擎。
+- 测试先行：新增测试要求 api/client.ts、types/game.ts、hooks/useGameController.ts 和 ControlPanel/PlayerBoard/SeatCard/ActionPanel/LogTabs/RuntimeStatus/ReplayTimeline 等组件存在。
+
+2026-06-30 00:55 修改：React 前端按技术方案组件化拆分
+- 方案对照：新增 web/src/api/client.ts、types/game.ts、hooks/useGameController.ts，以及 AppShell、ControlPanel、PlayerBoard、SeatCard、ActionPanel、LogTabs、RuntimeStatus、ReplayTimeline 组件。
+- UI 对照：保留原有高密度控制台信息结构，组件化后仍覆盖观战/游玩/复盘/AI决策/行动桌面。
+- 规则对照：拆分只移动前端状态与展示代码，不改变后端 API 或规则引擎。
+- 待测：npm run build 和 React 组件结构红测。
+
+2026-06-30 00:56 测试调整：React 文案断言适配组件化
+- 方案对照：组件化后观战/游玩/复盘文案分布在 components/hooks 中，测试改为扫描 src 下 ts/tsx 文本，而不是要求 App.tsx 包含所有文案。
+- 规则对照：仅调整测试覆盖方式，不改变产品功能或规则。
+- 当前结果：npm run build 已通过；组件结构红测通过，React 托管测试因旧断言失败。
+
+2026-06-30 00:57 测试结果：前端组件化定向通过
+- 构建结果：npm run build 通过，生成新 dist/assets/index-B82kPbAl.js。
+- 测试结果：python -m pytest -q tests/test_api_routes.py -k 'react_frontend_uses_planned_component_structure or react_vite_frontend' 通过，2 passed，17 deselected，1 warning。
+- 方案对照：web/src 现在具备 api/types/hooks/components 结构，App.tsx 通过组件组合实现页面。
+- 规则对照：前端组件化未改变规则层。
+- 下一步：运行 API/UI 与全量回归。
+
+2026-06-30 00:58 测试结果：API/UI 回归通过
+- 结果：python -m pytest -q tests/test_api_routes.py 通过，19 passed，1 warning。
+- 方案对照：组件化 React 前端、/app 托管、/ui 调试页、复盘持久化、观战/游玩 API 均保持通过。
+- 规则对照：服务端规则边界仍通过 API 测试。
+- 下一步：运行全量测试。
+
+2026-06-30 00:59 测试结果：全量回归通过
+- 结果：python -m pytest -q 通过，76 passed，1 warning，11 subtests passed。
+- 方案对照：组件化 React 前端、FastAPI /app 托管、复盘持久化、OpenAI Agents SDK/vLLM、多模式 API 和规则引擎均通过全量测试。
+- 规则对照：组件化改动没有破坏确定性规则。
+- 下一步：重启 8092 并做真实 /app 与 vLLM 冒烟。
+
+2026-06-30 01:00 冒烟：组件化 React /app + vLLM 多 Agent 闭环
+- 服务状态：8092 已重启为 PID 27750，/health 显示 openai_agents、vLLM ready、replay_store=jsonl。
+- React 托管：/app 返回 id="root"，当前 asset index-B82kPbAl.js HTTP 200，size=212578 bytes。
+- 真实冒烟：spectator 局 329e95b46664 auto-step 2 步，phase=witch_heal，replay_len=3，llm_decision_count=3，fallback_count=0。
+- 方案对照：React 前端现在符合 web/src/api、types、hooks、components 的方案结构，且由 FastAPI 托管；观战/游玩/复盘 API 仍闭环。
+- 规则对照：76 passed 全量测试证明组件化未破坏规则层。
+
+2026-06-30 01:01 测试计划：React 特殊动作与多目标红测
+- 方案对照：游玩模式要求真人在轮到自己时提交特殊动作；当前 React ActionPanel 只有提交/跳过和单目标，未覆盖警上退水、骑士决斗、狼人自爆、丘比特/吹笛人多目标。
+- 规则对照：规则文档要求丘比特连两人、吹笛人迷惑两人、骑士白天质疑、狼人白天自爆、警上可退水；前端必须提供这些合法动作入口，后端仍负责校验。
+- 测试先行：新增 React 源码测试要求多目标选择、withdraw/challenge/self_destruct 按钮和 payload target_ids/extra tear_badge 能力存在。
+
+2026-06-30 01:02 修改：React ActionPanel 支持特殊动作和多目标
+- 方案对照：React 前端新增多目标选择、警上退水、骑士决斗、狼人自爆、撕毁警徽入口，使游玩模式覆盖更多规则动作。
+- 规则对照：丘比特/吹笛人可通过 target_ids 提交多目标；withdraw/challenge/self_destruct/tear_badge 只由前端发起，合法性仍由后端引擎校验。
+- 待测：运行前端构建、特殊动作红测和全量测试。
+
+2026-06-30 01:03 测试调整：特殊动作断言扫描 hook 与 ActionPanel
+- 方案对照：tear_badge 是 ActionPanel 调用 submit 时传入的 extra，payload 组装在 hook 中；测试改为合并扫描两者，覆盖真实前端组合。
+- 规则对照：仅调整测试范围，不改变功能。
+- 当前结果：npm run build 通过；React 特殊动作测试因 tear_badge 字面量位置不在 hook 中失败。
+
+2026-06-30 01:04 测试结果：React 特殊动作定向通过
+- 构建结果：npm run build 通过，生成 dist/assets/index-D8CI4zdC.js 与 index-D1aOQtED.css。
+- 测试结果：python -m pytest -q tests/test_api_routes.py -k 'react_action_panel_supports_special_actions or react_frontend_uses_planned_component_structure or react_vite_frontend' 通过，3 passed，17 deselected，1 warning。
+- 方案对照：React 游玩模式现在覆盖多目标和关键特殊动作入口，产品可玩性更接近完整规则闭环。
+- 规则对照：动作合法性仍由后端 deterministic engine 校验。
+- 下一步：运行 API/UI 与全量回归。
+
+2026-06-30 01:05 测试结果：API/UI 回归通过
+- 结果：python -m pytest -q tests/test_api_routes.py 通过，20 passed，1 warning。
+- 方案对照：React 特殊动作、多目标、组件结构、/app 托管、/ui 调试页和 API 模式测试全部通过。
+- 规则对照：前端新增动作入口未破坏后端规则边界。
+- 下一步：运行全量测试。
+
+2026-06-30 01:06 测试结果：全量回归通过
+- 结果：python -m pytest -q 通过，77 passed，1 warning，11 subtests passed。
+- 方案对照：React 特殊动作前端、组件结构、FastAPI 托管、复盘持久化、OpenAI Agents SDK/vLLM 和规则引擎均通过全量测试。
+- 规则对照：多目标/特殊动作前端入口未破坏确定性规则校验。
+- 下一步：重启 8092 并做真实 /app 与 vLLM 冒烟。
+
+2026-06-30 01:07 冒烟：React 特殊动作前端 + vLLM 多 Agent 闭环
+- 服务状态：8092 已重启为 PID 28512，/health 显示 openai_agents、vLLM ready、replay_store=jsonl。
+- React 托管：/app 当前 asset index-D8CI4zdC.js HTTP 200，size=215144 bytes，包含特殊动作与多目标前端代码。
+- 真实冒烟：spectator 局 b24bf5048429 auto-step 2 步，phase=witch_heal，replay_len=3，llm_decision_count=3，fallback_count=0。
+- 方案对照：游玩模式前端新增多目标、退水、骑士决斗、狼人自爆、撕毁警徽入口，更接近规则完整可玩闭环。
+- 规则对照：77 passed 全量测试证明新增前端入口未破坏后端规则。
+
+2026-06-30 01:08 测试计划：React 浏览器级冒烟脚本
+- 方案对照：为证明 /app 不只是 HTTP 可访问，新增 web/scripts/smoke.mjs，使用 Playwright Chromium 打开 React 页面、创建观战局、推进、检查 AI决策/复盘与桌面/移动视口。
+- UI 对照：浏览器脚本会保存桌面和移动截图到 /tmp/lyingman-react-desktop.png 与 /tmp/lyingman-react-mobile.png，验证参考界面式高密度控制台不是空白页。
+- 规则对照：浏览器脚本只通过公开 API 操作页面，不绕过服务端规则。
+- 环境说明：npx playwright 被安全策略拒绝，因为可能隐式下载执行；改为显式加入 package.json 依赖后 npm install。
+
+
+2026-06-30 01:09 续跑现场恢复：浏览器级验证继续推进
+- 方案对照：继续对照技术方案的 React/Vite 前端、FastAPI 托管、OpenAI Agents SDK + vLLM、多 Agent 推理与 replay 持久化闭环；当前主线聚焦缺失的真实浏览器 /app 冒烟证据。
+- 规则对照：浏览器冒烟只通过 Web UI 创建观战局、推进和读取复盘，不绕过服务端隐藏信息、行动归属或确定性规则结算。
+- 协作说明：尝试启动产品/架构/后端/前端/LLM 五个只读审计子代理，但当前 Codex 子代理线程额度已满，未成功创建；本轮由主线程继续完成同等审计和验证。
+- 工具说明：apply_patch 追加 log.txt 仍被 bwrap 拦截，按备用方案用提权 Python 仅追加日志，不修改其他文件。
+- 下一步：显式安装本地 package.json 中声明的 Playwright Chromium 浏览器二进制，随后运行 npm run smoke。
+
+
+2026-06-30 01:10 环境处理：安装 Playwright Chromium
+- 方案对照：技术方案要求 Web 页面可用于观战/游玩测试，本轮补齐真实浏览器验证所需 Chromium，而不是仅做 HTTP 静态资源检查。
+- 规则对照：浏览器安装不影响引擎规则、Agent 推理或 API 权限，只为后续通过 UI 触发公开操作提供运行环境。
+- 环境结果：使用 web/package.json 中已声明的本地 Playwright 1.57.0 执行 ./node_modules/.bin/playwright install chromium，成功安装 Chromium、FFMPEG 与 Chromium Headless Shell。
+- 权限说明：该步骤需要联网下载浏览器二进制，按权限提权执行；未使用 npx 隐式安装包。
+
+
+2026-06-30 01:11 测试结果：React 浏览器冒烟首次失败
+- 方案对照：npm run smoke 已启动真实 Playwright Chromium 验证 /app，但浏览器进程在启动阶段退出，尚未进入页面交互。
+- 规则对照：失败发生在浏览器系统库加载阶段，未触发游戏流程，不影响规则实现判断。
+- 失败原因：Chromium Headless Shell 缺少系统共享库 libnspr4.so，错误为 error while loading shared libraries: libnspr4.so: cannot open shared object file。
+- 下一步：按环境权限安装 Playwright Chromium 所需系统依赖，再重跑 npm run smoke；不降级为仅 curl 验证。
+
+
+2026-06-30 01:12 环境处理：安装 Chromium 系统依赖
+- 方案对照：为完成真实浏览器级 /app 验证，执行本地 Playwright CLI 的 install-deps chromium，补齐 Chromium Headless Shell 运行依赖。
+- 规则对照：系统依赖安装不改变游戏规则、API 行为或 Agent 推理，仅解除浏览器运行环境缺口。
+- 环境结果：安装/升级 libnspr4、libnss3、libatk、libcups、xvfb、中文字体等 Chromium 依赖，解决 libnspr4.so 缺失问题。
+- 下一步：重跑 npm run smoke，验证观战创建、推进、AI决策、复盘和移动端首屏。
+
+
+2026-06-30 01:13 测试结果：React 浏览器冒烟进入页面但定位失败
+- 方案对照：npm run smoke 已成功启动 Chromium 并打开 /app，证明浏览器依赖已补齐；失败点从环境问题转为脚本断言过宽。
+- UI 对照：创建观战局后页面同时出现 status 文案“观战模式已创建。”和桌面元信息“game ...”，导致 getByText(/观战模式已创建|game /) 严格模式匹配 2 个元素。
+- 规则对照：失败发生在前端测试定位层，游戏创建已经成功，未发现规则或 API 结算错误。
+- 下一步修改：将 smoke.mjs 的创建成功断言改为精确等待 .status 文案，再重跑浏览器冒烟。
+
+
+2026-06-30 01:14 修改：收紧 React 浏览器冒烟创建成功断言
+- 方案对照：修改范围仅 web/scripts/smoke.mjs，保持技术方案中的 React /app 真实浏览器验证目标不变。
+- UI 对照：创建观战局后改为等待 .status 中的精确文案“观战模式已创建。”，避免与桌面 game 元信息重复匹配。
+- 规则对照：该修改不触碰前端功能、API、Agent 或确定性规则，仅提升测试脚本稳定性。
+- 工具说明：apply_patch 被 bwrap 拦截，按备用方案用提权 Python 做单行精确替换。
+
+
+2026-06-30 01:15 测试结果：React 浏览器冒烟复盘标签定位失败
+- 方案对照：浏览器已完成创建观战局与点击观战推进，说明 /app 交互链路继续前进；失败点仍是测试定位过宽。
+- UI 对照：getByText('复盘') 同时匹配“揭示身份/复盘视角”和“复盘”标签按钮，Playwright strict mode 拒绝点击。
+- 规则对照：失败发生在测试脚本定位层，未发现规则/API/Agent 问题。
+- 下一步修改：将 AI决策、复盘标签点击改为 getByRole('button', exact: true) 精确定位。
+
+
+2026-06-30 01:16 修改：收紧 React 浏览器冒烟标签点击定位
+- 方案对照：继续只修改 web/scripts/smoke.mjs，保持真实浏览器验证范围为观战创建、自动推进、AI决策与复盘面板。
+- UI 对照：AI决策与复盘改为精确 button role 定位，避免与其他说明按钮或标题文本冲突。
+- 规则对照：不改变产品功能或规则实现，仅修复浏览器测试脚本稳定性。
+
+
+2026-06-30 01:17 测试结果：React 浏览器级冒烟通过
+- 结果：cd web && npm run smoke 通过，Playwright Chromium 打开 http://127.0.0.1:8092/app，完成桌面观战模式创建、观战推进 10 步、AI决策标签、复盘标签、加载复盘快照检查，并完成移动端首屏检查。
+- 截图证据：/tmp/lyingman-react-desktop.png 与 /tmp/lyingman-react-mobile.png 已生成。
+- 方案对照：证明 FastAPI 托管的 React/Vite 前端不是空白页，观战/复盘/AI 决策入口能在真实浏览器中交互。
+- 规则对照：冒烟通过 Web UI 触发服务端流程，未绕过确定性引擎、实时视角保护或 Agent 决策记录。
+- 下一步：运行前端构建、API/全量测试和真实 vLLM 服务验证。
+
+
+2026-06-30 01:18 构建结果：React/Vite 前端构建通过
+- 结果：cd web && npm run build 通过，生成 dist/index.html、dist/assets/index-D1aOQtED.css、dist/assets/index-D8CI4zdC.js。
+- 方案对照：React + Vite + TypeScript 前端可生产构建，并可继续由 FastAPI /app 与 /assets 托管。
+- 规则对照：构建不改变游戏规则；用于后续 API 静态托管测试与 Web 服务重启加载最新产物。
+
+
+2026-06-30 01:19 测试结果：API/UI 回归通过
+- 结果：python -m pytest -q tests/test_api_routes.py 通过，20 passed，1 warning。
+- 方案对照：/app React 托管、/ui 调试页、观战/游玩、复盘持久化、AI 决策摘要、death_shot、前端组件结构和特殊动作测试均保持通过。
+- 规则对照：实时游玩视角锁定、真人行动权限、公共阶段重复提交、死亡开枪停点等规则边界仍受测试保护。
+- 下一步：运行全量 pytest。
+
+
+2026-06-30 01:20 测试结果：全量回归通过
+- 结果：python -m pytest -q 通过，77 passed，1 warning，11 subtests passed。
+- 方案对照：规则引擎、Agent runtime、FastAPI API、复盘持久化、React/Vite 前端结构和 UI 行为测试全部通过。
+- 规则对照：死亡开枪、女巫、守卫、警徽、白痴、骑士、特殊狼人、丘比特、野孩子、炸弹人、吹笛人、隐藏视角和游玩权限等规则测试未被本轮浏览器验证改动破坏。
+- 下一步：真实 vLLM/Web 服务冒烟，确认 8092 对本机浏览器可访问。
+
+
+2026-06-30 01:21 冒烟：真实 OpenAI Agents SDK + vLLM + React/Web 闭环
+- 服务状态：vLLM 8000 open，Web 8092 open；/health 显示 framework=openai_agents、vllm_ready=true、fallback=disabled、model=/data/Workspace/models/Qwen/Qwen3-8B。
+- React 托管：/app 返回 React root 与 /assets/index-D8CI4zdC.js，asset HTTP 200，content-length=215144。
+- 观战冒烟：spectator 局 3c97fb011ead auto-step 3 步，phase=witch_poison，replay_len=4，/replay/{seq}?view=god 返回 god 视角，agent_decision_source=llm。
+- 游玩冒烟：play 局 7ea872c0e06e auto-step 5 步后 stop_reason=waiting_for_human_group_action，phase=sheriff_election，viewer_id=1 请求被锁回 0。
+- LLM 证据：health_after stats llm_decision_count=52，fallback_count=0，last_decision_source=llm。
+- 浏览器证据：/tmp/lyingman-react-desktop.png size=152128，/tmp/lyingman-react-mobile.png size=106055。
+- 方案对照：OpenAI Agents SDK 通过 OpenAIChatCompletionsModel 接入本地 vLLM，React/Vite 前端由 FastAPI 托管，观战/游玩/复盘均有真实服务与浏览器证据。
+- 规则对照：游玩模式实时视角锁定、真人停点、复盘上帝视角、AI 决策摘要和确定性引擎规则均在测试和冒烟中保持成立。
+- 浏览器入口：http://10.230.44.122:8092/app；调试页：http://10.230.44.122:8092/ui；本机备用：http://127.0.0.1:8092/app。
+
+
+2026-06-30 01:22 规则/方案审计：发现 Agent 人设配置仍需产品化
+- 方案对照：规则、API、React、复盘、SDK/vLLM 已有测试和冒烟证据；技术方案第 8/12/14 节仍提到 agent_personas.yaml、agents/personas.py 与前端玩家风格标签，目前实现是 runtime.py 内置 SPEECH_STYLES，未形成可配置人设文件和 UI 标签。
+- 规则对照：人设只影响发言风格和策略偏好，不允许改变目标候选、身份可见性、死亡结算或胜负规则；补齐时必须保持 Agent 只输出 AgentDecision，规则仍由确定性引擎校验。
+- 测试先行：下一步新增人设配置/解析/API snapshot/前端标签测试，先红测再实现。
+
+
+2026-06-30 01:23 测试计划：Agent 人设配置红测
+- 方案对照：新增测试要求 agent_personas.yaml、agents/personas.py、Runtime prompt 使用人设配置、API snapshot 暴露玩家 persona、React SeatCard 展示“风格”标签，对齐技术方案第 8/12/14 节。
+- 规则对照：测试只检查人设元数据和 prompt 文风输入，不允许人设影响合法目标、身份可见性、阶段推进或胜负结算。
+- 当前预期：测试会先失败，因为配置文件、加载器、snapshot persona 字段和前端风格标签尚未实现。
+- 工具说明：apply_patch 在本环境被 bwrap 拦截，按备用方案用提权 Python 精确插入测试和日志。
+
+
+2026-06-30 01:24 测试结果：Agent 人设红测失败符合预期
+- 结果：python -m pytest -q tests/test_agent_runtime.py -k persona 失败于 ModuleNotFoundError: No module named 'lyingman.agents.personas'。
+- 方案对照：失败证明当前确实缺少技术方案要求的人设配置加载模块。
+- 规则对照：红测阶段未执行游戏规则流程，下一步实现仅补元数据与 prompt 文风，不改变确定性规则。
+
+
+2026-06-30 01:25 修改：接入可配置 Agent 人设与前端风格标签
+- 方案对照：新增 agent_personas.yaml 与 agents/personas.py，Runtime prompt 从配置读取玩家发言风格；API snapshot 为每个玩家补充公开 persona 元数据；React Player/SeatCard 展示风格、风险、伪装标签。
+- 规则对照：人设只影响 prompt 文风和 UI 展示，不进入 engine 的合法目标、阶段推进、死亡结算、阵营变化或胜负判断；engine 未依赖 agents/personas.py。
+- 待测：运行 persona 定向测试、API/UI 测试、前端构建和全量回归。
+
+
+2026-06-30 01:26 测试结果：Agent 人设定向测试通过
+- 结果：python -m pytest -q tests/test_agent_runtime.py -k persona tests/test_api_routes.py -k persona 通过，2 passed，35 deselected，1 warning。
+- 方案对照：证明 agent_personas.yaml 可加载、Runtime prompt 使用配置、API snapshot 暴露 persona、React SeatCard/类型包含风格标签。
+- 规则对照：人设测试未改变规则流程，下一步通过构建和全量测试确认无回归。
+
+
+2026-06-30 01:27 构建结果：React 人设标签前端构建通过
+- 结果：cd web && npm run build 通过，生成 dist/assets/index-CWY601xR.js 与既有 CSS 产物。
+- 方案对照：前端座位卡可展示玩家风格标签，FastAPI /app 可托管最新 React/Vite 构建产物。
+- 规则对照：构建只涉及前端类型与展示，不改变规则引擎。
+
+
+2026-06-30 01:28 测试结果：API/UI 人设回归通过
+- 结果：python -m pytest -q tests/test_api_routes.py 通过，21 passed，1 warning。
+- 方案对照：观战/游玩、复盘持久化、React /app 托管、特殊动作、death_shot 和新增 persona snapshot/UI 标签均通过 API/UI 测试。
+- 规则对照：服务端实时视角锁定、行动权限、公共阶段提交、复盘权限仍保持测试通过。
+- 下一步：运行全量 pytest。
+
+
+2026-06-30 01:29 测试结果：人设实现后全量回归通过
+- 结果：python -m pytest -q 通过，79 passed，1 warning，11 subtests passed。
+- 方案对照：agent_personas.yaml/agents/personas.py、OpenAI Agents SDK/vLLM、FastAPI、React/Vite、复盘持久化和规则引擎全部通过测试。
+- 规则对照：新增人设配置未影响死亡开枪、警徽、女巫、守卫、特殊狼人、丘比特、野孩子、炸弹人、吹笛人、隐藏视角、真人权限等规则测试。
+- 下一步：重启 8092 加载最新 React 构建，并执行浏览器与真实 vLLM 冒烟。
+
+
+2026-06-30 01:30 修改：浏览器冒烟覆盖人设风格标签
+- 方案对照：web/scripts/smoke.mjs 在创建观战局后新增等待 SeatCard 中“风格：”标签，补充技术方案第 8/12 节的人设 UI 浏览器级证据。
+- 规则对照：该修改仅增强浏览器测试断言，不改变产品代码或规则引擎。
+- 待测：重启 8092 加载 persona API 代码后运行 npm run smoke。
+
+
+2026-06-30 01:31 最终冒烟：人设版本 React + OpenAI Agents SDK/vLLM 闭环
+- 服务状态：8092 重启为 PID 32324；/health 显示 framework=openai_agents、vllm_ready=true、fallback=disabled；8000 与 8092 端口均 open。
+- React 托管：/app 引用 /assets/index-CWY601xR.js，asset HTTP 200，content-length=215265。
+- 浏览器冒烟：cd web && npm run smoke 通过，覆盖观战创建、SeatCard 风格标签、观战推进、AI决策、复盘、移动端首屏；截图 /tmp/lyingman-react-desktop.png size=176961，/tmp/lyingman-react-mobile.png size=106055。
+- 真实 vLLM 冒烟：spectator 局 972f5aa2ddd9 auto-step 3 步，replay_len=4，god view 可读，agent_source=llm，snapshot 首位玩家 persona=冷静分析型；play 局 7d9a1e8d306f 停在 waiting_for_human_action / witch_heal，viewer_id=1 被锁回 0。
+- LLM 证据：decision_count=27，llm_decision_count=27，fallback_count=0，last_decision_source=llm。
+- 方案对照：技术方案中的确定性引擎、OpenAI Agents SDK + vLLM、FastAPI、React/Vite、复盘持久化、AI 决策摘要、人设风格标签、观战/游玩入口均已形成可测试闭环。
+- 规则对照：79 passed + 11 subtests 覆盖核心规则；人设只影响发言风格，不改变规则边界。
+- 浏览器入口：http://10.230.44.122:8092/app；调试页：http://10.230.44.122:8092/ui；本机备用：http://127.0.0.1:8092/app。

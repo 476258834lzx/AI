@@ -1,89 +1,0 @@
-(APIServer pid=1092) INFO 06-29 02:15:23 [utils.py:297] 
-(APIServer pid=1092) INFO 06-29 02:15:23 [utils.py:297]        █     █     █▄   ▄█
-(APIServer pid=1092) INFO 06-29 02:15:23 [utils.py:297]  ▄▄ ▄█ █     █     █ ▀▄▀ █  version 0.18.0
-(APIServer pid=1092) INFO 06-29 02:15:23 [utils.py:297]   █▄█▀ █     █     █     █  model   /data/Workspace/models/Qwen/Qwen3-8B
-(APIServer pid=1092) INFO 06-29 02:15:23 [utils.py:297]    ▀▀  ▀▀▀▀▀ ▀▀▀▀▀ ▀     ▀
-(APIServer pid=1092) INFO 06-29 02:15:23 [utils.py:297] 
-(APIServer pid=1092) INFO 06-29 02:15:23 [utils.py:233] non-default args: {'host': '0.0.0.0', 'model': '/data/Workspace/models/Qwen/Qwen3-8B', 'max_model_len': 32768, 'gpu_memory_utilization': 0.75, 'max_num_seqs': 16}
-(APIServer pid=1092) INFO 06-29 02:15:39 [model.py:533] Resolved architecture: Qwen3ForCausalLM
-(APIServer pid=1092) WARNING 06-29 02:15:39 [model.py:1867] Your device 'Tesla V100-SXM2-32GB' (with compute capability 7.0) doesn't support torch.bfloat16. Falling back to torch.float16 for compatibility.
-(APIServer pid=1092) WARNING 06-29 02:15:39 [model.py:1920] Casting torch.bfloat16 to torch.float16.
-(APIServer pid=1092) INFO 06-29 02:15:39 [model.py:1582] Using max model len 32768
-(APIServer pid=1092) INFO 06-29 02:15:39 [scheduler.py:231] Chunked prefill is enabled with max_num_batched_tokens=2048.
-(APIServer pid=1092) INFO 06-29 02:15:39 [vllm.py:754] Asynchronous scheduling is enabled.
-(EngineCore pid=1554) INFO 06-29 02:15:52 [core.py:103] Initializing a V1 LLM engine (v0.18.0) with config: model='/data/Workspace/models/Qwen/Qwen3-8B', speculative_config=None, tokenizer='/data/Workspace/models/Qwen/Qwen3-8B', skip_tokenizer_init=False, tokenizer_mode=auto, revision=None, tokenizer_revision=None, trust_remote_code=False, dtype=torch.float16, max_seq_len=32768, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, enforce_eager=False, enable_return_routed_experts=False, kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, kv_cache_metrics=False, kv_cache_metrics_sample=0.01, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False), seed=0, served_model_name=/data/Workspace/models/Qwen/Qwen3-8B, enable_prefix_caching=True, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'splitting_ops': ['vllm::unified_attention', 'vllm::unified_attention_with_output', 'vllm::unified_mla_attention', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::mamba_mixer', 'vllm::short_conv', 'vllm::linear_attention', 'vllm::plamo2_mamba_mixer', 'vllm::gdn_attention_core', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::kda_attention', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'compile_sizes': [], 'compile_ranges_endpoints': [2048], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'enable_sp': False, 'fuse_gemm_comms': False, 'fuse_allreduce_rms': False}, 'max_cudagraph_capture_size': 32, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': True, 'static_all_moe_layers': []}
-(EngineCore pid=1554) INFO 06-29 02:15:55 [parallel_state.py:1395] world_size=1 rank=0 local_rank=0 distributed_init_method=tcp://10.230.5.63:47697 backend=nccl
-(EngineCore pid=1554) INFO 06-29 02:15:55 [parallel_state.py:1717] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, EP rank N/A, EPLB rank N/A
-(EngineCore pid=1554) INFO 06-29 02:15:55 [gpu_model_runner.py:4481] Starting to load model /data/Workspace/models/Qwen/Qwen3-8B...
-(EngineCore pid=1554) ERROR 06-29 02:15:56 [fa_utils.py:145] Cannot use FA version 2 is not supported due to FA2 is only supported on devices with compute capability >= 8
-(EngineCore pid=1554) INFO 06-29 02:15:56 [cuda.py:317] Using TRITON_ATTN attention backend out of potential backends: ['TRITON_ATTN', 'FLEX_ATTENTION'].
-(EngineCore pid=1554) <frozen importlib._bootstrap_external>:1301: FutureWarning: The cuda.cudart module is deprecated and will be removed in a future release, please switch to use the cuda.bindings.runtime module instead.
-(EngineCore pid=1554) <frozen importlib._bootstrap_external>:1301: FutureWarning: The cuda.nvrtc module is deprecated and will be removed in a future release, please switch to use the cuda.bindings.nvrtc module instead.
-(EngineCore pid=1554) Loading safetensors checkpoint shards:   0% Completed | 0/5 [00:00<?, ?it/s]
-(EngineCore pid=1554) Loading safetensors checkpoint shards:  20% Completed | 1/5 [00:04<00:18,  4.67s/it]
-(EngineCore pid=1554) Loading safetensors checkpoint shards:  40% Completed | 2/5 [00:10<00:16,  5.34s/it]
-(EngineCore pid=1554) Loading safetensors checkpoint shards:  60% Completed | 3/5 [00:16<00:10,  5.46s/it]
-(EngineCore pid=1554) Loading safetensors checkpoint shards:  80% Completed | 4/5 [00:20<00:05,  5.11s/it]
-(EngineCore pid=1554) Loading safetensors checkpoint shards: 100% Completed | 5/5 [00:21<00:00,  3.61s/it]
-(EngineCore pid=1554) Loading safetensors checkpoint shards: 100% Completed | 5/5 [00:21<00:00,  4.32s/it]
-(EngineCore pid=1554) 
-(EngineCore pid=1554) INFO 06-29 02:16:19 [default_loader.py:384] Loading weights took 21.65 seconds
-(EngineCore pid=1554) INFO 06-29 02:16:19 [gpu_model_runner.py:4566] Model loading took 15.27 GiB memory and 22.996970 seconds
-(EngineCore pid=1554) INFO 06-29 02:16:35 [backends.py:988] Using cache directory: /root/.cache/vllm/torch_compile_cache/e26ed7cb22/rank_0_0/backbone for vLLM's torch.compile
-(EngineCore pid=1554) INFO 06-29 02:16:35 [backends.py:1048] Dynamo bytecode transform time: 15.13 s
-(EngineCore pid=1554) INFO 06-29 02:16:47 [backends.py:371] Cache the graph of compile range (1, 2048) for later use
-(EngineCore pid=1554) INFO 06-29 02:16:58 [backends.py:387] Compiling a graph for compile range (1, 2048) takes 21.97 s
-(EngineCore pid=1554) INFO 06-29 02:17:02 [decorators.py:627] saved AOT compiled function to /root/.cache/vllm/torch_compile_cache/torch_aot_compile/0b164b649af54224dc4f75ca46664f7b95d633f8a85ace8633e7523e93b676ff/rank_0_0/model
-(EngineCore pid=1554) INFO 06-29 02:17:02 [monitor.py:48] torch.compile took 42.20 s in total
-(EngineCore pid=1554) INFO 06-29 02:17:03 [monitor.py:76] Initial profiling/warmup run took 0.78 s
-(EngineCore pid=1554) INFO 06-29 02:17:18 [kv_cache_utils.py:826] Overriding num_gpu_blocks=0 with num_gpu_blocks_override=32
-(EngineCore pid=1554) INFO 06-29 02:17:18 [gpu_model_runner.py:5607] Profiling CUDA graph memory: PIECEWISE=7 (largest=32), FULL=5 (largest=16)
-(EngineCore pid=1554) INFO 06-29 02:17:24 [gpu_model_runner.py:5686] Estimated CUDA graph memory: 0.09 GiB total
-(EngineCore pid=1554) INFO 06-29 02:17:24 [gpu_worker.py:456] Available KV cache memory: 7.2 GiB
-(EngineCore pid=1554) INFO 06-29 02:17:24 [gpu_worker.py:490] In v0.19, CUDA graph memory profiling will be enabled by default (VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1), which more accurately accounts for CUDA graph memory during KV cache allocation. To try it now, set VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1 and increase --gpu-memory-utilization from 0.7500 to 0.7528 to maintain the same effective KV cache size.
-(EngineCore pid=1554) INFO 06-29 02:17:24 [kv_cache_utils.py:1316] GPU KV cache size: 52,384 tokens
-(EngineCore pid=1554) INFO 06-29 02:17:24 [kv_cache_utils.py:1321] Maximum concurrency for 32,768 tokens per request: 1.60x
-(EngineCore pid=1554) Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):   0%|          | 0/7 [00:00<?, ?it/s]Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  29%|██▊       | 2/7 [00:00<00:00, 14.18it/s]Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  57%|█████▋    | 4/7 [00:00<00:00, 14.42it/s]Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  86%|████████▌ | 6/7 [00:00<00:00, 12.99it/s]Capturing CUDA graphs (mixed prefill-decode, PIECEWISE): 100%|██████████| 7/7 [00:00<00:00, 12.41it/s]
-(EngineCore pid=1554) Capturing CUDA graphs (decode, FULL):   0%|          | 0/5 [00:00<?, ?it/s]Capturing CUDA graphs (decode, FULL):  20%|██        | 1/5 [00:00<00:00,  9.15it/s]Capturing CUDA graphs (decode, FULL):  40%|████      | 2/5 [00:00<00:00,  9.16it/s]Capturing CUDA graphs (decode, FULL):  60%|██████    | 3/5 [00:00<00:00,  9.22it/s]Capturing CUDA graphs (decode, FULL):  80%|████████  | 4/5 [00:00<00:00,  9.18it/s]Capturing CUDA graphs (decode, FULL): 100%|██████████| 5/5 [00:02<00:00,  1.31it/s]Capturing CUDA graphs (decode, FULL): 100%|██████████| 5/5 [00:02<00:00,  2.12it/s]
-(EngineCore pid=1554) INFO 06-29 02:17:28 [gpu_model_runner.py:5746] Graph capturing finished in 4 secs, took 0.09 GiB
-(EngineCore pid=1554) INFO 06-29 02:17:28 [gpu_worker.py:617] CUDA graph pool memory: 0.09 GiB (actual), 0.09 GiB (estimated), difference: 0.0 GiB (4.2%).
-(EngineCore pid=1554) INFO 06-29 02:17:28 [core.py:281] init engine (profile, create kv cache, warmup model) took 68.71 seconds
-(EngineCore pid=1554) INFO 06-29 02:17:30 [vllm.py:754] Asynchronous scheduling is enabled.
-(APIServer pid=1092) INFO 06-29 02:17:30 [api_server.py:576] Supported tasks: ['generate']
-(APIServer pid=1092) WARNING 06-29 02:17:30 [model.py:1376] Default vLLM sampling parameters have been overridden by the model's `generation_config.json`: `{'temperature': 0.6, 'top_k': 20, 'top_p': 0.95}`. If this is not intended, please relaunch vLLM instance with `--generation-config vllm`.
-(APIServer pid=1092) INFO 06-29 02:17:31 [hf.py:320] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
-(APIServer pid=1092) INFO 06-29 02:17:31 [api_server.py:580] Starting vLLM server on http://0.0.0.0:8000
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:37] Available routes are:
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /openapi.json, Methods: GET, HEAD
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /docs, Methods: GET, HEAD
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /docs/oauth2-redirect, Methods: GET, HEAD
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /redoc, Methods: GET, HEAD
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /tokenize, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /detokenize, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /load, Methods: GET
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /version, Methods: GET
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /health, Methods: GET
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /metrics, Methods: GET
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /v1/models, Methods: GET
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /ping, Methods: GET
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /ping, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /invocations, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /v1/chat/completions, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /v1/responses, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /v1/responses/{response_id}, Methods: GET
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /v1/responses/{response_id}/cancel, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /v1/completions, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /v1/messages, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /v1/messages/count_tokens, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /inference/v1/generate, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /scale_elastic_ep, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /is_scaling_elastic_ep, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /v1/chat/completions/render, Methods: POST
-(APIServer pid=1092) INFO 06-29 02:17:31 [launcher.py:46] Route: /v1/completions/render, Methods: POST
-(APIServer pid=1092) INFO:     Started server process [1092]
-(APIServer pid=1092) INFO:     Waiting for application startup.
-(APIServer pid=1092) INFO:     Application startup complete.
-(APIServer pid=1092) INFO:     127.0.0.1:56142 - "GET /v1/models HTTP/1.1" 200 OK
-(APIServer pid=1092) INFO:     127.0.0.1:39746 - "POST /v1/chat/completions HTTP/1.1" 200 OK
-(APIServer pid=1092) INFO 06-29 02:37:31 [loggers.py:259] Engine 000: Avg prompt throughput: 4.0 tokens/s, Avg generation throughput: 0.7 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 0.0%, Prefix cache hit rate: 0.0%
-(APIServer pid=1092) INFO 06-29 02:37:41 [loggers.py:259] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 0.0%, Prefix cache hit rate: 0.0%

@@ -139,6 +139,8 @@ class AbilityResolver:
             if 0 <= self.game.night.wolf_cursor < len(actors):
                 return actors[self.game.night.wolf_cursor]
             return None
+        if phase == Phase.DEATH_SHOT:
+            return self.game.current_subject_id
         role_phase = {
             Phase.WOLF_BEAUTY: RoleType.WOLF_BEAUTY,
             Phase.SEER_CHECK: RoleType.PROPHET,
@@ -198,6 +200,8 @@ class AbilityResolver:
             return [pid for pid in alive_ids if pid != self.game.resources.guardian_last_target_id]
         if phase == Phase.BADGE_TRANSFER:
             return [pid for pid in alive_ids if pid != actor_id]
+        if phase == Phase.DEATH_SHOT:
+            return [pid for pid in alive_ids if pid != actor_id]
         return []
 
     def private_message(self, player_id: Optional[int]) -> str:
@@ -212,7 +216,8 @@ class AbilityResolver:
             parts.append(f"狼人队友：{wolves or '无'}。")
         lover_id = self.game.relations.lovers.get(player_id)
         if lover_id is not None:
-            parts.append(f"你的恋人是：{lover_id}。")
+            lover_role = self.game.players[lover_id].meta.display_name
+            parts.append(f"你的恋人是：{lover_id}，身份是：{lover_role}。")
         if player.role == RoleType.CUPID and self.game.relations.lovers:
             parts.append(f"丘比特链子：{sorted(self.game.relations.lovers)}。")
         if player.role == RoleType.WILD_CHILD:
@@ -233,6 +238,9 @@ class AbilityResolver:
         if player.role == RoleType.KNIGHT:
             used = player_id in self.game.resources.knight_used_ids
             parts.append(f"骑士技能已使用：{used}。")
+        if player.meta.can_shoot_on_death:
+            used = player_id in self.game.resources.death_shot_used_ids
+            parts.append(f"死亡开枪已使用：{used}。")
         return "\n".join(parts)
 
 

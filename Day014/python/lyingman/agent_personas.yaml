@@ -1,0 +1,21 @@
+personas:
+  calm_analyst:
+    name: 冷静分析型
+    speech_style: 逻辑清晰，少情绪，多票型和发言对比
+    risk: 低
+    bluff: 中
+  aggressive_leader:
+    name: 强势带队型
+    speech_style: 直接点名、强压焦点、喜欢归票
+    risk: 高
+    bluff: 高
+  cautious_survivor:
+    name: 谨慎生存型
+    speech_style: 留余地，不轻易站死边，优先降低自身存在感
+    risk: 低
+    bluff: 中
+  emotional_actor:
+    name: 情绪表演型
+    speech_style: 语气自然，有身份伪装和临场感
+    risk: 中
+    bluff: 高
