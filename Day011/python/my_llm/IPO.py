@@ -1,6 +1,11 @@
+import sys
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from shared.preference_utils import get_batch_logps
 
 class IPOLoss(nn.Module):
     """
@@ -12,25 +17,6 @@ class IPOLoss(nn.Module):
         super().__init__()
         self.beta = beta  # 温度参数，控制偏离参考模型的KL惩罚强度
         self.τ = τ    # IPO特定参数，控制对偏好差异的容忍度。目标差值约为 1/(2*τ)
-
-    def _get_batch_logps(
-        self,
-        logits: torch.Tensor,        # [batch_size, seq_len, vocab_size]
-        labels: torch.Tensor,         # [batch_size, seq_len]
-        attention_mask: torch.Tensor  # [batch_size, seq_len], 1 for valid tokens
-    ) -> torch.Tensor:
-        """
-        计算每个序列在有效token上的平均log probability (或求和，根据习惯)
-        这里采用求和，但用mask确保只计算有效token。
-        """
-        # 计算log softmax
-        log_probs = F.log_softmax(logits, dim=-1)
-        # 获取每个token的log prob
-        per_token_logps = torch.gather(log_probs, dim=-1, index=labels.unsqueeze(-1)).squeeze(-1)
-        # 应用mask，将padding位置的log prob置为0，然后求和
-        per_token_logps = per_token_logps * attention_mask
-        # 对每个序列的有效token求和
-        return per_token_logps.sum(dim=-1)
 
     def forward(
         self,
@@ -50,10 +36,10 @@ class IPOLoss(nn.Module):
             reduce: 'mean' 返回batch平均损失, 'none' 返回每个样本的损失
         """
         # 1. 计算带mask的对数概率
-        policy_chosen_logps = self._get_batch_logps(policy_chosen_logits, chosen_labels, chosen_attention_mask)
-        policy_rejected_logps = self._get_batch_logps(policy_rejected_logits, rejected_labels, rejected_attention_mask)
-        reference_chosen_logps = self._get_batch_logps(reference_chosen_logits, chosen_labels, chosen_attention_mask)
-        reference_rejected_logps = self._get_batch_logps(reference_rejected_logits, rejected_labels, rejected_attention_mask)
+        policy_chosen_logps = get_batch_logps(policy_chosen_logits, chosen_labels, chosen_attention_mask)
+        policy_rejected_logps = get_batch_logps(policy_rejected_logits, rejected_labels, rejected_attention_mask)
+        reference_chosen_logps = get_batch_logps(reference_chosen_logits, chosen_labels, chosen_attention_mask)
+        reference_rejected_logps = get_batch_logps(reference_rejected_logits, rejected_labels, rejected_attention_mask)
 
         # 2. 计算对数概率比
         chosen_logratios = policy_chosen_logps - reference_chosen_logps

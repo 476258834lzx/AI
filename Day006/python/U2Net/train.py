@@ -1,82 +1,18 @@
+import sys
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+
 import torch.optim as optim
-from tensorboard.plugins.scalar.summary import scalar
 from torch.utils.data import DataLoader
 from data import Mydataset
 from net import *
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.tensorboard import SummaryWriter
 import torch.distributed as dist
-import os
 from torch import multiprocessing as mp
 from torch.amp import autocast as autocast, GradScaler as GradScaler
-
-class SoftDiceLoss(nn.Module):
-    def __init__(self, n_classes=25, weight=None, size_average=True):
-        super(SoftDiceLoss, self).__init__()
-        self.weight = weight
-                     #N*3*H*W  N*H*W
-    def forward(self, logits, targets):
-        preds = F.softmax(logits, dim=1)
-        num_classes = preds.shape[1]
-        target_clamp = torch.clamp(targets.long(), 0, num_classes - 1)
-
-        one_hot_target = F.one_hot(
-            target_clamp,
-            num_classes=num_classes)#N*H*W*3
-        total_loss = 0.0
-        smooth = 1
-        for i in range(num_classes):
-            pred = preds[:, i]#N*H*W
-            target = one_hot_target[..., i]
-
-            pred = pred.reshape(pred.shape[0], -1)#展开NV
-            target = target.reshape(target.shape[0], -1)#NV
-
-            num = torch.sum(torch.mul(pred, target), dim=1) * 2 + smooth
-            den = torch.sum(pred.pow(2) + target.pow(2), dim=1) + smooth
-
-            dice_loss = 1 - num / den
-            if self.weight is not None:
-                dice_loss *= self.weight[i]
-            total_loss += dice_loss
-
-        total_loss = total_loss / num_classes
-        return total_loss.sum()
-
-class SegFocalLoss(nn.Module):
-    def __init__(self, gamma=2, weight=None,ignore_index=255):
-        super().__init__()
-        self.gamma = gamma
-        self.weight = weight
-        self.ignore_index = ignore_index
-        self.ce_fn = nn.CrossEntropyLoss(weight=self.weight, ignore_index=self.ignore_index,reduction='none')
-
-    def forward(self, input, target):
-        # target=torch.maximum(target,torch.tensor([1e-6]).long().cuda())
-        logpt = -self.ce_fn(input, target)
-        logpt = torch.minimum(logpt, torch.tensor(3.5))
-        pt = torch.exp(logpt)
-        loss = -((1 - pt) ** self.gamma) * logpt
-        loss_=loss.mean()
-        return loss_
-
-class SegmentationLosses(nn.Module):
-    def __init__(self,criterion_weight=None, ignore_lb=255):
-        super(SegmentationLosses, self).__init__()
-        self.ignore_lb = ignore_lb
-        self.focal = SegFocalLoss(weight=criterion_weight)
-        self.dice = SoftDiceLoss(weight=criterion_weight)
-        # self.abl=ABL()
-
-    def forward(self, logits, targets):
-        # targets[targets<0]=float(1e-6)
-        focal_loss = self.focal(logits, targets)
-        dice_loss = self.dice(logits, targets)
-        # abl_loss=self.abl(logits, targets)
-        # print(focal_loss.item())
-        # print(dice_loss.item())
-
-        return focal_loss+dice_loss
+from shared.losses import SegmentationLosses
+from shared.training_utils import load_weights
 
 class Train:
     def __init__(self, rank, world_size,img_dir,weights_dir):
@@ -107,8 +43,7 @@ class Train:
 
         self.weights_dir = weights_dir
         if dist.get_rank() == 0:
-            if os.path.exists(os.path.join(self.weights_dir, "last.pt")):
-                self.model.load_state_dict(torch.load(os.path.join(self.weights_dir, "last.pt")))
+            load_weights(self.model, os.path.join(self.weights_dir, "last.pt"))
 
         self.model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(self.model)
         self.model = DDP(self.model, device_ids=[self.rank],find_unused_parameters=True, bucket_cap_mb=25)

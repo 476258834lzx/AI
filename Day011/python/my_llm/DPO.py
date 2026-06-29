@@ -1,6 +1,11 @@
+import sys
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+
 from torch import nn
 import torch
 import torch.nn.functional as F
+from shared.preference_utils import get_batch_logps
 
 
 class DPOLoss(nn.Module):
@@ -8,28 +13,6 @@ class DPOLoss(nn.Module):
         super().__init__()
         self.beta = beta
         self.label_smoothing = label_smoothing
-
-    def _get_batch_logps(self, logits, labels):
-        """计算每个序列的平均 log probability"""
-        # logits: [batch, seq_len, vocab_size]
-        # labels: [batch, seq_len]
-
-        log_probs = F.log_softmax(logits, dim=-1)
-
-        # 收集目标 token 的 log prob
-        per_token_logps = torch.gather(
-            log_probs,
-            dim=-1,
-            index=labels.unsqueeze(-1)
-        ).squeeze(-1)
-
-        # 计算每个序列的有效长度（忽略 padding，假设 pad_token_id=0 或 -100）
-        loss_mask = (labels != -100).float()
-
-        # 序列级别的平均 log prob
-        sequence_logps = (per_token_logps * loss_mask).sum(-1) / loss_mask.sum(-1).clamp(min=1)
-
-        return sequence_logps
 
     def forward(self,
                 policy_chosen_logps: torch.Tensor,  # [batch]
