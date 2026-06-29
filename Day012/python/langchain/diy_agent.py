@@ -28,6 +28,7 @@ def get_weather(city:Annotated[str,"被查询的城市,所有城市名均为汉�
         return "特强沙尘暴"
 
 tools=[get_weather,]
+_tool_map = {t.name: t for t in tools}
 agent=llm.bind_tools(tools)
 result=agent.invoke(messages)
 print(result)
@@ -37,7 +38,9 @@ tool_res=""#如何指定为函数的返回类型
 if result.tool_calls is not None or len(result.tool_calls)>0:
     messages.append(result)
     for tool in result.tool_calls:
-        func=eval(tool["name"])
+        func = _tool_map.get(tool["name"])
+        if func is None:
+            raise ValueError(f"Unknown tool: {tool['name']}")
         tool_res=func.invoke(tool["args"])
         messages.append(tool_res)
 print(tool_res)

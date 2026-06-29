@@ -1,3 +1,4 @@
+import os
 from zhipuai import ZhipuAI
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
@@ -6,7 +7,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 class WebSearch:
 
     def __init__(self):
-        self._client = ZhipuAI(api_key="b93302ef60ff45e4b92f65bbfcab6636.duqW1qveGPNb8Wo2")
+        self._client = ZhipuAI(api_key=os.environ["ZHIPUAI_API_KEY"])
 
         self._tools = [{
             "type": "web_search",

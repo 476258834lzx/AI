@@ -427,6 +427,7 @@ if __name__ == '__main__':
     # 保存模型
     save_directory = "./weights"
     model.save_pretrained(save_directory)
-    os.system(f"cp model.py {save_directory}")
+    import shutil
+    shutil.copy2("model.py", save_directory)
 
     print("Model and configuration saved successfully.")

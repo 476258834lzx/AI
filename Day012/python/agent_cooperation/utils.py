@@ -1,9 +1,10 @@
+import os
 from zhipuai import ZhipuAI
 
 class WebSearch:
 
     def __init__(self):
-        self._client = ZhipuAI(api_key="51109e5e1fd67c96a7a51eb74e5ae8ca.SCpBvbMmVT6i3axx")
+        self._client = ZhipuAI(api_key=os.environ["ZHIPUAI_API_KEY"])
 
         self._tools = [{
             "type": "web_search",

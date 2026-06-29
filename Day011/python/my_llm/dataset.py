@@ -4,7 +4,7 @@ import pickle
 
 class PretrainDataset(Dataset):
     def __init__(self, file_path, paragraph_size):
-        self.ids=torch.load(file_path)
+        self.ids=torch.load(file_path, weights_only=True)
         self.ids=self.ids[:self.ids.shape[0]//paragraph_size*paragraph_size].reshape(-1,paragraph_size)#每条一样长，多的不满一个batch的条数
 
     def __len__(self):
@@ -16,8 +16,10 @@ class SftDataset(Dataset):
     def __init__(self, file_path, max_seq_len):#prompt的最大长度
         self.max_seq_len = max_seq_len
 
+        # WARNING: pickle.load can execute arbitrary code.
+        # Only load data files you created yourself.
         with open(file_path, "rb") as fr:
-            self.datas = pickle.load(fr)
+            self.datas = pickle.load(fr)  # nosec B301
 
     def __len__(self):
         return len(self.datas)
