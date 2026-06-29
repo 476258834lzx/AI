@@ -139,7 +139,7 @@ class LLMPool:
                 self.available_connections.put(conn)
                 logger.info(f"LLM连接池: 创建连接 {i + 1}/{self.pool_size}")
             except Exception as e:
-                logger.error(f"LLM连接池: 创建连接失败 {i + 1}: {e}")
+                logger.error(f"LLM连接池: 创建连接失败 {i + 1}: {e}", exc_info=True)
 
         if not self.connections:
             logger.error("LLM连接池: 所有连接创建失败")
@@ -194,7 +194,7 @@ class LLMPool:
             logger.info("LLM连接池: 重新创建连接")
             return new_conn
         except Exception as e:
-            logger.error(f"LLM连接池: 重新创建连接失败: {e}")
+            logger.error(f"LLM连接池: 重新创建连接失败: {e}", exc_info=True)
             return old_conn
 
     def close_all(self):
@@ -395,7 +395,7 @@ class LLMPool:
                     yield chunk.content
 
         except Exception as e:
-            logger.error(f"LLM流式调用失败: {e}")
+            logger.error(f"LLM流式调用失败: {e}", exc_info=True)
             yield f"错误: {e}"
         finally:
             if conn:

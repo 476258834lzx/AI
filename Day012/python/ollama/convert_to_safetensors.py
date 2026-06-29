@@ -90,6 +90,8 @@ def create_tokenizer_files(cache_dir):
 
         return True
     except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning(f"SentencePiece 训练失败: {e}", exc_info=True)
         print(f"Warning: SentencePiece 训练失败: {e}")
         print("将使用简化的 tokenizer...")
 

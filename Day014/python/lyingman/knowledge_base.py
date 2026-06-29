@@ -41,7 +41,9 @@ class KnowledgeBase:
                         content=content,
                         metadata=meta if isinstance(meta, dict) else {},
                     ))
-            except Exception:
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).warning(f"知识库加载失败，将使用空知识库: {e}")
                 self.items = []
 
     def _save(self):

@@ -367,7 +367,8 @@ class MultimodalDataset(Dataset):
                 result['pixel_values'] = img_tensor
                 result['image_sizes'] = list(self.image_size)
             except Exception as e:
-                # 如果图像加载失败，返回零图像
+                import logging
+                logging.getLogger(__name__).warning(f"图像加载失败 {sample.get('image_path')}: {e}")
                 result['pixel_values'] = torch.zeros(3, *self.image_size)
                 result['image_sizes'] = list(self.image_size)
         else:

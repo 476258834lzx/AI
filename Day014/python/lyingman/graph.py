@@ -263,8 +263,8 @@ class WerewolfGraph:
                         decision = agent.decide_wolf_explode()
                         if decision.get("explode", False):
                             return "explode"
-                    except Exception:
-                        # LLM调用失败时不自爆，保持游戏继续
+                    except Exception as e:
+                        logger.warning(f"[EXPLODE] 狼人{pid}自爆决策LLM调用失败，默认不自爆: {e}")
                         continue
 
         return "continue"
@@ -298,8 +298,8 @@ class WerewolfGraph:
                         decision = agent.decide_wolf_explode()
                         if decision.get("explode", False):
                             return "explode"
-                    except Exception:
-                        # LLM调用失败时不自爆，保持游戏继续
+                    except Exception as e:
+                        logger.warning(f"[EXPLODE] 狼人{pid}自爆决策LLM调用失败，默认不自爆: {e}")
                         continue
 
         return "continue"
@@ -727,10 +727,8 @@ class WerewolfGraph:
             try:
                 decision = agent.decide_wolf_explode()
                 should_explode = decision.get("explode", False)
-            except Exception:
-                # LLM调用失败时默认不自爆，避免意外中断游戏
-                logger.warning(f"[EXPLODE] 狼人{explode_id}自爆决策LLM调用失败，默认不自爆")
-                pass
+            except Exception as e:
+                logger.warning(f"[EXPLODE] 狼人{explode_id}自爆决策LLM调用失败，默认不自爆: {e}")
 
         if not should_explode:
             state["current_phase"] = GraphPhase.EXPLODE_END.value
@@ -759,8 +757,8 @@ class WerewolfGraph:
                     try:
                         decision = agent.decide_white_wolf_kill_target(alive_targets)
                         target_id = decision.get("target_id")
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.warning(f"[EXPLODE] 白狼王{explode_id}选择带走目标LLM调用失败，将随机选择: {e}")
 
                 if target_id is None or target_id not in alive_targets:
                     import random
