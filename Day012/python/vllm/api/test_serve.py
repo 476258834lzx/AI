@@ -35,7 +35,7 @@ def wait_for_server(timeout=120):
             if resp.status_code == 200:
                 print(f"服务器已就绪 (耗时 {time.time() - start:.1f}s)")
                 return True
-        except:
+        except requests.exceptions.RequestException:
             pass
         time.sleep(2)
     return False

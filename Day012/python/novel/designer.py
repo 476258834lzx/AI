@@ -10,6 +10,7 @@ import uuid
 from langchain_core.tools import tool
 from langgraph.types import Send
 from operator import add
+import logging
 # from tools import WebSearch,RAG
 
 from langgraph.prebuilt import ToolNode,create_react_agent
@@ -90,11 +91,14 @@ class Designer:
         return builder.compile()
         
     def planner_node(self,state):
-        while True:
+        max_retries = 3
+        for attempt in range(max_retries):
             try:
                 return self.planner(state)
             except Exception as e:
-                print("planner error:",e)
+                logging.getLogger(__name__).warning(f"planner error (attempt {attempt + 1}/{max_retries}): {e}")
+                if attempt == max_retries - 1:
+                    raise RuntimeError(f"planner failed after {max_retries} retries: {e}") from e
     
     def writer_node(self,state):
         node_list=state["node_list"]
@@ -108,19 +112,25 @@ class Designer:
         current_node=node_list[node_index]
         previous_end=sub_storier_list[-1][-100:] if len(sub_storier_list)>0 else ""
         
-        while True:
+        max_retries = 3
+        for attempt in range(max_retries):
             try:
                 rt=self.writer({"system_background":system_background,"roles":roles,"level_system":level_system,"combat_power_system":combat_power_system,"storier":storier,"current_node":current_node,"previous_end":previous_end})
                 return {"sub_storier_list":[rt]}
             except Exception as e:
-                print("writer error:",e)
+                logging.getLogger(__name__).warning(f"writer error (attempt {attempt + 1}/{max_retries}): {e}")
+                if attempt == max_retries - 1:
+                    raise RuntimeError(f"writer failed after {max_retries} retries: {e}") from e
     
     def screenwriter_node(self,state):
-        while True:
+        max_retries = 3
+        for attempt in range(max_retries):
             try:
                 return self.screenwriter(state)
             except Exception as e:
-                print("screenwriter error:",e)
+                logging.getLogger(__name__).warning(f"screenwriter error (attempt {attempt + 1}/{max_retries}): {e}")
+                if attempt == max_retries - 1:
+                    raise RuntimeError(f"screenwriter failed after {max_retries} retries: {e}") from e
     
     def summarizer_node(self,state):
         article=""

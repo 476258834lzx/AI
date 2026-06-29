@@ -18,8 +18,8 @@ def file_op(img):
     with open(file=tmp_file_name, mode="wb") as file:
         try:
             file.write(img)
-        except:
-            pass
+        except (IOError, OSError) as e:
+            print(f"Failed to write image {tmp_file_name}: {e}")
 
 
 def xhr_url(url_xhr, start_num=0, page=5):

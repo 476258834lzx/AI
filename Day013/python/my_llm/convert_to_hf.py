@@ -199,7 +199,7 @@ class ModelConverter:
                 self._save_sharded(converted, output_dir)
 
         except ImportError:
-            # 如果没有 safetensors，使用 torch
+            print("Warning: safetensors not available, falling back to torch.save format")
             output_path = os.path.join(output_dir, 'pytorch_model.bin')
             torch.save(converted, output_path)
             print(f"Model saved to {output_path}")

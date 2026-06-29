@@ -116,14 +116,14 @@ class EventBus:
                     try:
                         callback(event)
                     except Exception as e:
-                        logger.error(f"事件处理错误: {e}")
+                        logger.error(f"事件处理错误 [{event.event_type.value}]: {e}", exc_info=True)
 
             # 调用全局订阅者
             for callback in self._global_subscribers:
                 try:
                     callback(event)
                 except Exception as e:
-                    logger.error(f"全局事件处理错误: {e}")
+                    logger.error(f"全局事件处理错误 [{event.event_type.value}]: {e}", exc_info=True)
 
     def get_history(self, event_type: EventType = None, limit: int = 100) -> List[GameEvent]:
         """获取事件历史"""
