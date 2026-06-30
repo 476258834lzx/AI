@@ -1,3 +1,4 @@
+import os
 from zhipuai import ZhipuAI
 from langchain_core.documents import Document
 from langchain_chroma import Chroma
@@ -333,7 +334,7 @@ class RAG:
 
 class WebSearch:
     def __init__(self):
-        self.client=ZhipuAI(api_key="b93302ef60ff45e4b92f65bbfcab6636.duqW1qveGPNb8Wo2")
+        self.client=ZhipuAI(api_key=os.environ["ZHIPUAI_API_KEY"])
         
         self.tools=[{
             "type":"web_search",
