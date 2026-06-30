@@ -1,21 +1,22 @@
+import sys
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+
 from typing import Annotated
 from typing_extensions import TypedDict
 from langgraph.graph import StateGraph,START,END
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph.message import MessagesState
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage,SystemMessage,AIMessage
-from langgraph.checkpoint.memory import MemorySaver
 import uuid
 from langchain_core.tools import tool
 from langgraph.types import Send
 from operator import add
-# from tools import WebSearch,RAG
 
 from langgraph.prebuilt import ToolNode,create_react_agent
 from planner import Planner
 from screenwriter import Screenwriter
 from writer import Writer
+from shared.agent_utils import create_ollama_llm
 
 class branch(TypedDict):
     branch_storier:str
@@ -55,12 +56,7 @@ class State(TypedDict):
 
 class Designer:
     def __init__(self):
-        llm=ChatOpenAI(
-            # api_key="",
-            openai_api_key="ollama",
-            model="qwen3.5:latest",
-            base_url="http://127.0.0.1:11434/v1"#ollamaserve的地址/v1 协议版本
-        )
+        llm=create_ollama_llm()
         
         self.planner=Planner(llm=llm)
         self.screenwriter=Screenwriter(llm=llm)

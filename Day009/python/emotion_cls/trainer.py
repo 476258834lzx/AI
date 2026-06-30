@@ -1,24 +1,22 @@
+import sys
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+
 import torch
+from functools import partial
 from data import MyDataset
 from torch.utils.data import DataLoader
 from net import Model
 from transformers import AdamW,BertTokenizer
+from shared.training_utils import get_device
+from shared.nlp_utils import bert_collate_fn
 
-DEVICE=torch.device("cuda" if torch.cuda.is_available() else "cpu")
+DEVICE=get_device()
 EPOCH=30000
 
 token=BertTokenizer.from_pretrained("bert-base-chinese")
 
-def collate_function(data):
-    sentes=[i[0] for i in data]
-    labels=[i[1] for i in data]
-    #编码
-    data=token.batch_encode_plus(batch_text_or_text_pairs=sentes,truncation=True,padding="max_length",max_length=500,return_tensors="pt",return_length=True)
-    input_ids=data['input_ids']
-    attention_mask=data['attention_mask']
-    token_type_ids=data['token_type_ids']
-    labels=torch.LongTensor(labels)
-    return input_ids,attention_mask,token_type_ids,labels
+collate_function = partial(bert_collate_fn, tokenizer=token, max_length=500)
 
 #创建数据集
 train_dataset=MyDataset("train")

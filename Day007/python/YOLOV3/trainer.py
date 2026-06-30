@@ -1,33 +1,18 @@
-import torch.nn
+import sys
 import os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+
+import torch.nn
 from torch.utils.tensorboard import SummaryWriter
 from torch.utils.data import DataLoader
 from YOLOV3.dataset import Mydata
 from net import *
 from torch import optim
+from shared.losses import FocalLoss
+from shared.training_utils import get_device, load_weights
 
 os.environ['KMP_DUPLICATE_LIB_OK']='True'
-DEVICE=torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-class FocalLoss(nn.Module):
-    def __init__(self, gamma=2, weight=None,ignore_index=255,is_BCE=False):
-        super().__init__()
-        self.gamma = gamma
-        self.weight = weight
-        self.ignore_index = ignore_index
-        if is_BCE:
-            self.ce_fn = nn.BCEWithLogitsLoss(weight=self.weight, reduction='none')
-        else:
-            self.ce_fn = nn.CrossEntropyLoss(weight=self.weight, reduction='none')
-
-    def forward(self, input, target):
-        # target=torch.maximum(target,torch.tensor([1e-6]).long().cuda())
-        logpt = -self.ce_fn(input, target)
-        logpt = torch.minimum(logpt, torch.tensor(3.5).to(DEVICE))
-        pt = torch.exp(logpt)
-        loss = -((1 - pt) ** self.gamma) * logpt
-        loss_=loss.mean()
-        return loss_
+DEVICE=get_device()
 
 def loss_fun(output,target):
     output=output.permute(0,2,3,1)#N,30,13,13->N,13,13,30
@@ -77,8 +62,7 @@ class Train:
 
         # 加载预训练权重
         self.weights_dir=weights_dir
-        if os.path.exists(os.path.join(self.weights_dir,"last.pt")):
-            self.net.load_state_dict(torch.load(os.path.join(self.weights_dir,"last.pt")))
+        load_weights(self.net, os.path.join(self.weights_dir,"last.pt"))
 
         #优化算法
         self.opt=optim.Adam(self.net.parameters())

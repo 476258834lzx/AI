@@ -1,32 +1,16 @@
-from zhipuai import ZhipuAI
+"""Novel agent utilities.
+
+WebSearch is now provided by shared.agent_utils.
+"""
+import sys
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+
+from shared.agent_utils import WebSearch
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_community.embeddings import OllamaEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-class WebSearch:
-
-    def __init__(self):
-        self._client = ZhipuAI(api_key="b93302ef60ff45e4b92f65bbfcab6636.duqW1qveGPNb8Wo2")
-
-        self._tools = [{
-            "type": "web_search",
-            "web_search": {
-                "enable": True #默认为关闭状态（False） 禁用：False，启用：True。
-            }
-        }]
-    
-    def __call__(self,query):
-        messages = [{
-            "role": "user",
-            "content": query
-        }]
-
-        response = self._client.chat.completions.create(
-            model="glm-4-plus",
-            messages=messages,
-            tools=self._tools
-        )
-        return response.choices[0].message.content
 
 principles_for_evaluating_excellence1="""
 主线剧情较长、丰富、充满惊险与波折。
@@ -199,5 +183,5 @@ class RAG:
     def __call__(self,query):
         return self.vector_store.similarity_search_with_score(query,k=2)
     
-websearch = WebSearch()
+websearch = WebSearch(api_key="b93302ef60ff45e4b92f65bbfcab6636.duqW1qveGPNb8Wo2")
 rag=RAG()
